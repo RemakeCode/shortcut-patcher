@@ -1,0 +1,41 @@
+{
+  "name": "game-shortcut-patcher",
+  "version": "0.0.1",
+  "description": "none",
+  "type": "module",
+  "scripts": {
+    "build": "rollup -c",
+    "dev": "rollup -c -w"
+  },
+  "repository": {
+    "type": "git",
+    "url": "none"
+  },
+  "keywords": [
+    "achievement",
+    "trophy",
+    "decky-plugin",
+    "steam-deck",
+    "steamos"
+  ],
+  "author": "afkRightNow 258896796+afk-rightnow@users.noreply.github.com>",
+  "license": "MIT",
+  "bugs": {
+    "url": "none"
+  },
+  "devDependencies": {
+    "@decky/api": "^1.1.3",
+    "@decky/rollup": "^1.0.2",
+    "@decky/ui": "^4.11.4",
+    "@types/node": "^25.6.0",
+    "@types/react": "19.1.1",
+    "@types/react-dom": "19.1.1",
+    "prettier": "^3.8.3",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "react-icons": "^5.3.0",
+    "rollup": "^4.60.2",
+    "rollup-plugin-copy": "^3.5.0",
+    "typescript": "^6.0.3"
+  }
+}

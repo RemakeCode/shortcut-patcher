@@ -1,0 +1,104 @@
+version: '3'
+
+interval: 2s
+
+vars:
+  PLUGIN_DIR: '{{.HOME}}/homebrew/plugins/game-shortcut-patcher'
+
+tasks:
+  default:
+    desc: Build and deploy
+    deps: [deploy]
+
+  build:
+    desc: Build the rollup frontend
+    method: timestamp
+    sources:
+      - src/**/*.ts
+      - src/**/*.tsx
+      - rollup.config.js
+      - plugin.json
+      - tsconfig.json
+    generates:
+      - dist/index.js
+      - dist/index.js.map
+    cmds:
+      - npm run build
+
+  out:
+    desc: Assemble plugin files into out/
+    method: timestamp
+    sources:
+      - main.py
+      - plugin.json
+      - package.json
+      - dist/index.js
+      - dist/index.js.map
+    generates:
+      - out/main.py
+      - out/plugin.json
+      - out/package.json
+      - out/dist/index.js
+      - out/dist/index.js.map
+    cmds:
+      - rm -rf out
+      - mkdir -p out/dist
+      - cp main.py plugin.json package.json out/
+      - cp dist/index.js dist/index.js.map out/dist/
+
+  deploy:
+    desc: Build and deploy to Decky plugin directory
+    cmds:
+      - task: build
+      - task: deploy-current
+
+  deploy-current:
+    desc: Deploy current dist/ to Decky plugin directory
+    internal: true
+    deps: [out]
+    cmds:
+      - sudo rm -rf '{{.PLUGIN_DIR}}'
+      - sudo mkdir -p '{{.PLUGIN_DIR}}'
+      - sudo cp -r out/. '{{.PLUGIN_DIR}}'
+
+  dev:
+    desc: Watch for changes, rebuild and deploy
+    cmds:
+      - rm -f dist/index.js dist/index.js.map
+      - task: dev-run
+
+  dev-run:
+    internal: true
+    deps:
+      - dev-rollup
+      - dev-deploy-watch
+
+  dev-rollup:
+    desc: Run Rollup in watch mode
+    internal: true
+    cmds:
+      - npm run dev
+
+  dev-deploy-watch:
+    desc: Run deploy watcher
+    internal: true
+    cmds:
+      - |
+        while [ ! -s dist/index.js ] || [ ! -s dist/index.js.map ]; do
+          sleep 1
+        done
+      - task: deploy-current
+      - '{{.TASK_EXE}} --silent dev-watch >/dev/null'
+
+  dev-watch:
+    watch: true
+    sources:
+      - dist/index.js
+    cmds:
+      - task: deploy-current
+        if: test -s dist/index.js && test -s dist/index.js.map
+
+  clean:
+    desc: Remove all build artifacts
+    cmds:
+      - rm -rf dist out
