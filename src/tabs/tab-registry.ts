@@ -1,5 +1,5 @@
 import type { FC } from 'react';
-import CommunityTabContent from '@/tabs/community-tab-content';
+import CommunityTab from '@/tabs/community-tab/community-tab';
 
 export const REPLACEABLE_TAB_IDS = {
   community: 'Community'
@@ -8,5 +8,5 @@ export const REPLACEABLE_TAB_IDS = {
 export type ReplaceableTabId = (typeof REPLACEABLE_TAB_IDS)[keyof typeof REPLACEABLE_TAB_IDS];
 
 export const tabContentRegistry: Record<ReplaceableTabId, FC<{ appid: string }>> = {
-  [REPLACEABLE_TAB_IDS.community]: CommunityTabContent
+  [REPLACEABLE_TAB_IDS.community]: CommunityTab
 };

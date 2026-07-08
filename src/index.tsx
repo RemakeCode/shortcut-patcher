@@ -1,7 +1,7 @@
 import { BsController } from 'react-icons/bs';
 import { definePlugin } from '@decky/ui';
 import MainPage from '@/main';
-import { installSteamTabsContentPatch } from '@/steam/steam-tabs-content-patch';
+import { installSteamTabsContentPatch } from '@/tabs/tabs-content-patch';
 
 const LOG_PREFIX = '[Game Shortcut Patcher]';
 

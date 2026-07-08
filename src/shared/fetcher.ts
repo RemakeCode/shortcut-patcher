@@ -5,11 +5,10 @@ export class Fetcher {
     this.baseUrl = baseUrl ? baseUrl : '';
   }
 
-  async get<Type>(url: string): Promise<Type> {
-    return fetch(this.url(url), {
-      method: 'GET',
-      headers: Fetcher.headers()
-    }).then(Fetcher.processResponse);
+  async get<Type>(url: string, signal?: AbortSignal): Promise<Type> {
+    const response = await fetch(this.url(url), { method: 'GET', signal });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    return Fetcher.processResponse(response);
   }
 
   async post<Type>(url: string, body: any): Promise<Type> {

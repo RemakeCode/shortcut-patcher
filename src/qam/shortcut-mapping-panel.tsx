@@ -10,9 +10,9 @@ import {
   SingleDropdownOption,
   DialogButton
 } from '@decky/ui';
-import { useShortcuts } from '@/hooks/useShortcuts';
-import { useShortcutMappings } from '@/hooks/useShortcutMappings';
+import { useShortcuts } from '@/shared/hooks/useShortcuts';
 
+import { useShortcutMappings } from '@/shared/hooks/useShortcutMappings';
 let _pendingAppId: string | null = null;
 
 const ShortcutMappingPanel: FC = () => {
