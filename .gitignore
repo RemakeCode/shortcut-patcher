@@ -28,4 +28,5 @@ node_modules
 */**/.DS_Store
 .DS_Store
 AGENTS.md
-/decky-plugin/out/
+/out/
+api.json

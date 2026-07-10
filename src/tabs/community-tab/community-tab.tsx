@@ -1,6 +1,6 @@
 import type { FC, ReactNode, CSSProperties } from 'react';
-import { useState, useEffect, useRef } from 'react';
-import { joinClassNames } from '@decky/ui';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Focusable, joinClassNames, showModal, ModalRoot } from '@decky/ui';
 import {
   cls,
   communityClasses,
@@ -18,6 +18,7 @@ import ControlsRow from './components/controls-row';
 import GuideCard from './components/guide-card';
 import MediaCard from './components/media-card';
 import VideoCard from './components/video-card';
+import FileDetailsModal from './components/file-details-modal';
 import type {
   CommunityFeedItem,
   CardVariant,
@@ -27,10 +28,26 @@ import type {
 import { getCardVariant, TYPE_LABELS } from '@/shared/utils/utils';
 import { getDynamicChunks } from '@/shared/utils/row-packer';
 import { Fetcher } from '@/shared/fetcher';
+import { d, checkSpecificHashes } from '@/shared/utils/debug-utils';
+
 
 interface CardCellData {
   item: CommunityFeedItem;
   index: number;
+}
+
+interface CardContentProps {
+  variant: CardVariant;
+  item: CommunityFeedItem;
+  label: string;
+  classes: Record<string, string>;
+}
+
+interface CardCellProps {
+  data: CardCellData;
+  classes: Record<string, string>;
+  style?: CSSProperties;
+  onActivate?: (item: CommunityFeedItem) => void;
 }
 
 function getVariantSizeClass(variant: CardVariant): string | null {
@@ -72,6 +89,7 @@ function mapApiItem(item: SteamCommunityFeedItem): CommunityFeedItem {
     title: item.title,
     description: item.description,
     imageUrl: item.preview_image_url,
+    fullImageUrl: item.full_image_url,
     imageWidth: item.image_width,
     imageHeight: item.image_height,
     youtubeVideoId: item.youtube_video_id,
@@ -82,13 +100,6 @@ function mapApiItem(item: SteamCommunityFeedItem): CommunityFeedItem {
     views: item.views,
     ratingStars: item.rating_stars
   };
-}
-
-interface CardContentProps {
-  variant: CardVariant;
-  item: CommunityFeedItem;
-  label: string;
-  classes: Record<string, string>;
 }
 
 const CardContent: FC<CardContentProps> = ({ variant, item, label, classes }) => {
@@ -143,7 +154,6 @@ const CardContent: FC<CardContentProps> = ({ variant, item, label, classes }) =>
             ArtItem: classes.ArtItem,
             PreviewContainer: classes.PreviewContainer,
             Preview: classes.Preview,
-            Focusable: 'Focusable',
             BottomSection: classes.BottomSection,
             DescriptionRow: classes.DescriptionRow
           }}
@@ -152,13 +162,7 @@ const CardContent: FC<CardContentProps> = ({ variant, item, label, classes }) =>
   }
 };
 
-interface CardCellProps {
-  data: CardCellData;
-  classes: Record<string, string>;
-  style?: CSSProperties;
-}
-
-const CardCell: FC<CardCellProps> = ({ data, classes, style }) => {
+const CardCell: FC<CardCellProps> = ({ data, classes, style, onActivate }) => {
   const { item, index } = data;
   const variant = getCardVariant(item.type, item.imageWidth, item.imageHeight);
   const label = item.label;
@@ -167,7 +171,13 @@ const CardCell: FC<CardCellProps> = ({ data, classes, style }) => {
   const cellClasses = cls(classes.CommunityItem, sizeClass ? classes[sizeClass] : null, `Index${index}`, 'Panel');
 
   return (
-    <div style={style} data-id={item.published_file_id} role='gridcell' className={cellClasses}>
+    <Focusable
+      style={style}
+      data-id={item.published_file_id}
+      role='gridcell'
+      className={cellClasses}
+      onActivate={() => onActivate?.(item)}
+    >
       <div className={classes.ChildItem} style={{ display: 'contents' }}>
         <CardContent variant={variant} item={item} label={label} classes={classes} />
         <AuthorRow
@@ -202,7 +212,7 @@ const CardCell: FC<CardCellProps> = ({ data, classes, style }) => {
           }}
         />
       </div>
-    </div>
+    </Focusable>
   );
 };
 
@@ -272,6 +282,27 @@ const CommunityTab: FC<CommunityTabProps> = ({ appid, items: propItems }) => {
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
   const mappedAppId = appid ? mappings.find((mapping) => mapping.shortcutAppId === appid)?.steamAppId : undefined;
+
+  // Debug: print the FileDetails class mappings from the detail modal
+  useEffect(() => {
+    d();
+    checkSpecificHashes();
+  }, []);
+
+  const openDetailModal = useCallback((item: CommunityFeedItem) => {
+    const modalResult = showModal(
+      <ModalRoot bAllowFullSize onCancel={() => modalResult.Close()} className='gsp-artwork-modal'>
+        <FileDetailsModal
+          onClose={() => modalResult.Close()}
+          imageUrl={item.fullImageUrl ?? item.imageUrl}
+          creatorName={item.creatorName}
+          creatorAvatar={item.creatorAvatar}
+          votesFor={item.votesFor}
+          commentCount={item.commentCount}
+        />
+      </ModalRoot>
+    );
+  }, []);
 
   // Reset when the mapped app changes
   useEffect(() => {
@@ -345,7 +376,7 @@ const CommunityTab: FC<CommunityTabProps> = ({ appid, items: propItems }) => {
   const chunks = getDynamicChunks(items, 5);
 
   const grid: ReactNode = (
-    <div
+    <Focusable
       role='grid'
       aria-readonly='true'
       aria-rowcount={-1}
@@ -353,7 +384,7 @@ const CommunityTab: FC<CommunityTabProps> = ({ appid, items: propItems }) => {
       className={joinClassNames(classes.InnerContainer, 'Panel')}
     >
       {chunks.map((chunk, chunkIndex) => (
-        <div
+        <Focusable
           key={chunkIndex}
           role='row'
           aria-rowindex={chunkIndex + 1}
@@ -369,17 +400,17 @@ const CommunityTab: FC<CommunityTabProps> = ({ appid, items: propItems }) => {
                 gridColumn: `span ${item.spanWidth}`,
                 gridRow: `span ${item.spanHeight}`
               }}
+              onActivate={openDetailModal}
             />
           ))}
-        </div>
+        </Focusable>
       ))}
       {hasMore && mappedAppId && <div ref={loadMoreRef} />}
-    </div>
+    </Focusable>
   );
 
   return (
-    <div>
-      <div className={cls(focusClasses['FocusRingRoot'])} />
+    <>
       <div className={cls(seekClasses['AppDetailsContent'])}>
         <div className={cls(seekClasses['SeekTarget'])}>
           <div
@@ -412,7 +443,7 @@ const CommunityTab: FC<CommunityTabProps> = ({ appid, items: propItems }) => {
           </div>
         </div>
       </div>
-    </div>
+    </>
   );
 };
 

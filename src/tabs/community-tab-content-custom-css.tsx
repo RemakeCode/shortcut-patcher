@@ -500,7 +500,7 @@ const CommunityCard: FC<CommunityCardProps> = ({ item, index }) => {
             {guideContent}
           </Focusable>
         ) : (
-          mediaContent
+          <Focusable onActivate={() => {}}>{mediaContent}</Focusable>
         )}
       </div>
 

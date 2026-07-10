@@ -10,7 +10,6 @@ interface MediaCardProps {
     ArtItem: string;
     PreviewContainer: string;
     Preview: string;
-    Focusable: string;
     BottomSection: string;
     DescriptionRow: string;
   };
@@ -30,7 +29,7 @@ const MediaCard: FC<MediaCardProps> = ({ label, title, imageUrl, classes, isTall
           <img
             style={{ aspectRatio: !isTallArtwork ? '16/9' : '' }}
             role='button'
-            className={joinClassNames(classes.Preview, classes.Focusable)}
+            className={joinClassNames(classes.Preview)}
             tabIndex={0}
             src={imageUrl}
             onKeyDown={onKeyDown}

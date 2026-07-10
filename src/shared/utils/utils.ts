@@ -11,6 +11,9 @@ const focusClasses = findClassModuleByKey('FocusRingRoot') ?? {};
 const resetClasses = findClassModuleByKey('Reset') ?? {};
 const headerClasses = findClassModuleByKey('HeaderStyles') ?? {};
 const avatarClasses = findClassModuleByKey('avatar') ?? {};
+const fileDetailsClasses = findClassModuleByKey('FileDetails') ?? {};
+const modalRootClasses = findClassModuleByKey('ModalPosition') ?? {};
+const commentModules = findClassModuleByKey('ActivityCommentThreadMinimized') ?? {};
 
 import type { CardVariant } from '@/shared/types';
 
@@ -43,6 +46,9 @@ export {
   resetClasses,
   headerClasses,
   avatarClasses,
+  fileDetailsClasses,
+  modalRootClasses,
+  commentModules,
   TYPE_LABELS,
   getCardVariant
 };

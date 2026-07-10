@@ -5,6 +5,7 @@ export interface CommunityFeedItem {
   title?: string;
   description?: string;
   imageUrl?: string;
+  fullImageUrl?: string;
   imageWidth?: number;
   imageHeight?: number;
   youtubeVideoId?: string;
