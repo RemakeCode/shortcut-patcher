@@ -8,16 +8,18 @@ import {
   Dropdown,
   TextField,
   SingleDropdownOption,
-  DialogButton
+  DialogButton,
+  ToggleField
 } from '@decky/ui';
 import { useShortcuts } from '@/shared/hooks/useShortcuts';
-
 import { useShortcutMappings } from '@/shared/hooks/useShortcutMappings';
+import { useSettings } from '@/shared/hooks/useSettings';
 let _pendingAppId: string | null = null;
 
 const ShortcutMappingPanel: FC = () => {
   const shortcuts = useShortcuts();
   const { mappings, setMapping, removeMapping } = useShortcutMappings();
+  const { showUnlockedAchievements, setShowUnlockedAchievements } = useSettings();
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
   const [steamAppId, setSteamAppId] = useState('');
 
@@ -115,6 +117,14 @@ const ShortcutMappingPanel: FC = () => {
           })}
         </>
       )}
+      <PanelSectionRow>
+        <ToggleField
+          label='Show Unlocked Achievements from Sentinel'
+          description='Use the local Sentinel achievement watcher for unlocks and progress.'
+          checked={showUnlockedAchievements}
+          onChange={setShowUnlockedAchievements}
+        />
+      </PanelSectionRow>
     </PanelSection>
   );
 };

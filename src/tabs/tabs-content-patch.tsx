@@ -1,4 +1,4 @@
-import { type ComponentType, type Context, useContext } from 'react';
+import { type ComponentType, type Context, type ReactNode, useContext } from 'react';
 import { findModuleByExport, ReactRouter } from '@decky/ui';
 import { tabContentRegistry, type ReplaceableTabId } from '@/tabs/tab-registry';
 
@@ -16,7 +16,7 @@ interface SteamTabsProps extends Record<string, unknown> {
 
 interface SteamTab extends Record<string, unknown> {
   id?: unknown;
-  content?: unknown;
+  content?: ReactNode;
 }
 
 interface SteamTabsCandidate {
@@ -122,7 +122,7 @@ function getPatchedTabs(tabs: SteamTab[], appid: string): SteamTab[] | null {
 
     return {
       ...tab,
-      content: <ContentComponent appid={appid} />
+      content: <ContentComponent appid={appid} originalContent={tab.content} />
     };
   });
 
