@@ -1,5 +1,5 @@
 /**
- * Owns the session-scoped achievement override installed in Steam's appDetailsStore.
+ * Patches Steam's appDetailsStore with a session-scoped mapped achievement override.
  *
  * The marker distinguishes plugin data from genuine Steam data, survives Decky bundle
  * replacement in the same realm, and retains everything required to restore the original
@@ -28,12 +28,19 @@ function getNativeAchievementMarker(achievements: AppDetails['achievements']): N
   return (achievements as unknown as { [key: symbol]: NativeAchievementMarker | undefined })[NATIVE_ACHIEVEMENT_MARKER];
 }
 
-export function hasNativeAchievementData(appId: number): boolean {
-  if (originalAchievementStates.has(appId)) return true;
-
+/** Detects Steam-owned achievement data that must take precedence over the public fallback. */
+export function hasPopulatedNativeAchievementData(appId: number): boolean {
   const appDetailsStore = window.appDetailsStore as unknown as AppDetailsStoreWithDetails;
-  const details = appDetailsStore.GetAppDetails(appId);
-  return Boolean(details && getNativeAchievementMarker(details.achievements));
+  const achievements = appDetailsStore.GetAppDetails(appId)?.achievements;
+  if (!achievements || getNativeAchievementMarker(achievements)) return false;
+
+  return (
+    achievements.nTotal > 0 ||
+    achievements.nAchieved > 0 ||
+    achievements.vecHighlight.length > 0 ||
+    achievements.vecUnachieved.length > 0 ||
+    achievements.vecAchievedHidden.length > 0
+  );
 }
 
 /** Installs adapted data through Steam's existing MobX setter and records its original value. */
@@ -45,6 +52,12 @@ export function setNativeAchievementData(
   const appDetailsStore = window.appDetailsStore as unknown as AppDetailsStoreWithDetails;
   const details = appDetailsStore.GetAppDetails(appId);
   if (!details) throw new Error(`Mapped app details are unavailable for ${appId}`);
+
+  const existingMarker = getNativeAchievementMarker(achievements);
+  if (existingMarker) {
+    if (details.achievements !== achievements) details.achievements = achievements;
+    return;
+  }
 
   const inheritedOriginalAchievements = getNativeAchievementMarker(details.achievements)?.originalAchievements;
   if (!originalAchievementStates.has(appId)) {
@@ -76,6 +89,15 @@ export function getNativeAchievementRouteData(appId: number): AppAchievement[] |
   const appDetailsStore = window.appDetailsStore as unknown as AppDetailsStoreWithDetails;
   const achievements = appDetailsStore.GetAppDetails(appId)?.achievements;
   return achievements ? getNativeAchievementMarker(achievements)?.routeAchievements : undefined;
+}
+
+/** Restores one mapped details entry when it must defer back to Steam's native achievement state. */
+export function clearNativeAchievementDataForApp(appId: number): void {
+  const originalState = originalAchievementStates.get(appId);
+  if (!originalState) return;
+
+  originalState.details.achievements = originalState.achievements;
+  originalAchievementStates.delete(appId);
 }
 
 /** Restores every overridden observable value during plugin teardown. */

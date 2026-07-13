@@ -9,10 +9,7 @@
 import type { AppAchievement, AppAchievementResponse, SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
 import { findModule } from '@decky/ui';
 import { EResult } from '@decky/ui/dist/globals/steam-client/shared';
-import {
-  getNativeAchievementData,
-  getNativeAchievementRouteData
-} from '@/tabs/your-stuff-tab/native-achievement-store';
+import { getNativeAchievementData, getNativeAchievementRouteData } from '@/tabs/your-stuff-tab/achievement-store-patch';
 
 interface AchievementRoutePatchMarker {
   original: typeof SteamClient.Apps.GetMyAchievementsForApp;
@@ -253,26 +250,30 @@ function setAchievementPageCache(appId: number, achievements: AppAchievement[]):
   return true;
 }
 
-/** Retries page-cache synchronization after Steam's lazy achievement module has rendered. */
-export function syncNativeAchievementPageCache(appId: number): boolean {
-  const achievements = getRouteAchievements(appId);
-  return achievements ? setAchievementPageCache(appId, achievements) : false;
-}
-
 /** Restores cache presence as well as values because the original entry may not have existed. */
-function restoreAchievementPageCaches(): void {
+function restoreAchievementPageCache(appId: number, original: OriginalAchievementPageCache): void {
   const store = resolveAchievementPageStore();
   if (!store) return;
 
-  for (const [appId, original] of originalAchievementPageCaches) {
-    if (original.myHadValue) store.m_mapMyAchievements.set(appId, original.myValue);
-    else store.m_mapMyAchievements.delete(appId);
+  if (original.myHadValue) store.m_mapMyAchievements.set(appId, original.myValue);
+  else store.m_mapMyAchievements.delete(appId);
 
-    if (original.globalHadValue) store.m_mapGlobalAchievements.set(appId, original.globalValue);
-    else store.m_mapGlobalAchievements.delete(appId);
+  if (original.globalHadValue) store.m_mapGlobalAchievements.set(appId, original.globalValue);
+  else store.m_mapGlobalAchievements.delete(appId);
+}
+
+/** Restores every mapped cache entry after all route registrations are removed. */
+function restoreAchievementPageCaches(): void {
+  for (const [appId, original] of originalAchievementPageCaches) {
+    restoreAchievementPageCache(appId, original);
   }
 
   originalAchievementPageCaches.clear();
+}
+
+/** Registers the mapped overview used by native navigation before achievement data is available. */
+export function setNativeAchievementRouteOverview(appId: number, overview: SteamAppOverview): void {
+  routeAppOverviews.set(appId, overview);
 }
 
 /** Registers the final overview and achievement snapshot for summary and full-route consumers. */
@@ -281,17 +282,32 @@ export function setNativeAchievementRouteData(
   overview: SteamAppOverview,
   achievements: AppAchievement[]
 ): void {
-  routeAppOverviews.set(appId, overview);
+  setNativeAchievementRouteOverview(appId, overview);
   routeAchievements.set(appId, achievements);
   persistRouteAchievements(appId, achievements);
   setAchievementPageCache(appId, achievements);
+}
+
+/** Removes a public fallback so an owned app can return to Steam's authoritative route data. */
+export function clearNativeAchievementRouteData(appId: number): void {
+  routeAppOverviews.delete(appId);
+  routeAchievements.delete(appId);
+
+  const originalCache = originalAchievementPageCaches.get(appId);
+  if (originalCache) {
+    restoreAchievementPageCache(appId, originalCache);
+    originalAchievementPageCaches.delete(appId);
+  }
+
+  localStorage.removeItem(`${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`);
+  persistedRouteAppIds.delete(appId);
 }
 
 /**
  * Installs shortcut-aware SteamClient/appStore interception and returns its complete cleanup.
  * Unmapped and owned apps always delegate to Steam's original methods.
  */
-export function installNativeAchievementRoutePatch(): () => void {
+export function installAchievementRoutePatch(): () => void {
   const apps = SteamClient.Apps;
   const appStore = window.appStore;
   const currentMethod = apps.GetMyAchievementsForApp;
