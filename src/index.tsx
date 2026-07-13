@@ -2,20 +2,22 @@ import { BsController } from 'react-icons/bs';
 import { definePlugin } from '@decky/ui';
 import MainPage from '@/main';
 import { installShortcutCustomArtworkPatch } from '@/shared/shortcut-custom-artwork';
-import { installSteamTabsContentPatch } from '@/tabs/tabs-content-patch';
-import { installNativeAchievementRoutePatch } from '@/tabs/your-stuff-tab/native-achievement-route';
-import { clearNativeAchievementData } from '@/tabs/your-stuff-tab/native-achievement-store';
+import { installAppDetailsPatch } from '@/tabs/app-details-patch';
+import { installActivityPatch } from '@/tabs/activity-tab/activity-patch';
+import { installAchievementRoutePatch } from '@/tabs/your-stuff-tab/achievement-route-patch';
+import { clearNativeAchievementData } from '@/tabs/your-stuff-tab/achievement-store-patch';
 
 const LOG_PREFIX = '[Game Shortcut Patcher]';
 
 export default definePlugin(() => {
   console.log(`${LOG_PREFIX} plugin loaded`);
 
-  // This patches Steam's Tabs component instead of using routerHook.addPatch because
-  // we need to replace only a tab's content field, not the whole App Details route.
-  const uninstallSteamTabsContentPatch = installSteamTabsContentPatch();
+  // This patches Steam's native App Details tabs tree while leaving the shortcut's
+  // page-level route and launch identity unchanged.
+  const uninstallAppDetailsPatch = installAppDetailsPatch();
   const uninstallShortcutCustomArtworkPatch = installShortcutCustomArtworkPatch();
-  const uninstallNativeAchievementRoutePatch = installNativeAchievementRoutePatch();
+  const uninstallAchievementRoutePatch = installAchievementRoutePatch();
+  const uninstallActivityPatch = installActivityPatch();
 
   return {
     name: 'Game Shortcut Patcher',
@@ -27,10 +29,11 @@ export default definePlugin(() => {
     content: <MainPage />,
     icon: <BsController />,
     async onDismount() {
-      uninstallNativeAchievementRoutePatch();
+      uninstallAppDetailsPatch();
+      uninstallActivityPatch();
+      uninstallAchievementRoutePatch();
       uninstallShortcutCustomArtworkPatch();
       clearNativeAchievementData();
-      uninstallSteamTabsContentPatch();
       console.log(`${LOG_PREFIX} unmounting`);
     }
   };

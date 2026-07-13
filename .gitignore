@@ -30,3 +30,6 @@ node_modules
 AGENTS.md
 /out/
 api.json
+output.json
+output.html
+preserved

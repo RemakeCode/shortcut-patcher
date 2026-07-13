@@ -1,9 +1,7 @@
-import type { ComponentType } from 'react';
 import { createElement, useEffect, useRef } from 'react';
 import { findModuleDetailsByExport, ModalRoot, showModal } from '@decky/ui';
 
-const LOG_PREFIX = '[Game Shortcut Patcher][Native Community]';
-const SHORTCUT_COMMUNITY_SELECTOR = '[data-gsp-shortcut-community="true"]';
+const LOG_PREFIX = '[Game Shortcut Patcher][Community Video]';
 const YOUTUBE_PLAYER_MODAL_CLASS = 'gsp-youtube-player-modal';
 
 //language=css
@@ -14,19 +12,9 @@ const YOUTUBE_PLAYER_MODAL_STYLE = `
   }
 `;
 
-export interface NativeCommunitySectionProps {
-  appid: number;
-}
-
-type NativeCommunitySection = ComponentType<NativeCommunitySectionProps>;
-type SteamModuleExports = Record<string, unknown>;
-
 interface NativeCommunityVideoInstance {
   props?: {
     strVideoID?: unknown;
-  };
-  m_elContainerRef?: {
-    current?: unknown;
   };
 }
 
@@ -41,12 +29,7 @@ interface NativeCommunityVideoConstructor {
   prototype: NativeCommunityVideoPrototype;
 }
 
-interface ResolvedNativeCommunityModule {
-  CommunitySection: NativeCommunitySection;
-  VideoComponent: NativeCommunityVideoConstructor;
-}
-
-let cachedNativeCommunityModule: ResolvedNativeCommunityModule | undefined;
+let cachedNativeCommunityVideoComponent: NativeCommunityVideoConstructor | undefined;
 let didWarnAboutResolution = false;
 let videoPatchUseCount = 0;
 let patchedVideoPrototype: NativeCommunityVideoPrototype | undefined;
@@ -71,13 +54,6 @@ function warnResolutionFailure(message: string): void {
   console.warn(`${LOG_PREFIX} ${message}`);
 }
 
-function isElementInsideShortcutCommunity(value: unknown): boolean {
-  if (!value || typeof value !== 'object') return false;
-
-  const closest = (value as { closest?: unknown }).closest;
-  return typeof closest === 'function' && Boolean(closest.call(value, SHORTCUT_COMMUNITY_SELECTOR));
-}
-
 function isCurrentRouteShortcut(): boolean {
   const appId = window.location.pathname.match(/\/library\/app\/(\d+)/)?.[1];
   if (!appId) return false;
@@ -88,19 +64,6 @@ function isCurrentRouteShortcut(): boolean {
   } catch {
     return false;
   }
-}
-
-function isShortcutCommunityVideo(instance: NativeCommunityVideoInstance, args: unknown[]): boolean {
-  const eventTarget = (args[0] as { currentTarget?: unknown } | undefined)?.currentTarget;
-  const container = instance.m_elContainerRef?.current;
-  const nestedContainer = (container as { m_elContainerRef?: { current?: unknown } } | undefined)?.m_elContainerRef
-    ?.current;
-  return (
-    isElementInsideShortcutCommunity(eventTarget) ||
-    isElementInsideShortcutCommunity(container) ||
-    isElementInsideShortcutCommunity(nestedContainer) ||
-    isCurrentRouteShortcut()
-  );
 }
 
 function YouTubePlayerModal({ videoId, closeModal }: YouTubePlayerModalProps) {
@@ -170,50 +133,29 @@ function openYouTubePlayer(videoId: string): void {
   }
 }
 
-function resolveNativeCommunityModule(): ResolvedNativeCommunityModule | undefined {
-  if (cachedNativeCommunityModule) return cachedNativeCommunityModule;
+function resolveNativeCommunityVideoComponent(): NativeCommunityVideoConstructor | undefined {
+  if (cachedNativeCommunityVideoComponent) return cachedNativeCommunityVideoComponent;
 
-  const [moduleExports, videoComponent] = findModuleDetailsByExport(isNativeCommunityVideoComponent, 2);
-  if (!moduleExports || !videoComponent || typeof moduleExports !== 'object') {
-    warnResolutionFailure('Steam Community module was not found');
+  const [, videoComponent] = findModuleDetailsByExport(isNativeCommunityVideoComponent, 2);
+  if (!videoComponent) {
+    warnResolutionFailure('Steam Community video component was not found');
     return undefined;
   }
 
-  const siblingComponents = Object.values(moduleExports as SteamModuleExports).filter(
-    (value): value is NativeCommunitySection => value !== videoComponent && typeof value === 'function'
-  );
-
-  if (siblingComponents.length !== 1) {
-    warnResolutionFailure(`Steam Community module had ${siblingComponents.length} possible root components`);
-    return undefined;
-  }
-
-  cachedNativeCommunityModule = {
-    CommunitySection: siblingComponents[0],
-    VideoComponent: videoComponent as NativeCommunityVideoConstructor
-  };
-  return cachedNativeCommunityModule;
+  cachedNativeCommunityVideoComponent = videoComponent as NativeCommunityVideoConstructor;
+  return cachedNativeCommunityVideoComponent;
 }
 
 /**
- * Finds Steam's App Details Community section through its sibling video component.
- * The current module id and minified export names are intentionally not part of
- * the contract because Steam changes them between client builds.
- */
-export function resolveNativeCommunitySection(): NativeCommunitySection | undefined {
-  return resolveNativeCommunityModule()?.CommunitySection;
-}
-
-/**
- * Replaces the native embedded-player action only while shortcut Community content
- * is mounted. The original descriptor is restored after the final shortcut user
+ * Replaces the native embedded-player action only while mapped shortcut tabs are
+ * mounted. The original descriptor is restored after the final shortcut user
  * unmounts, leaving ordinary Steam app Community tabs unchanged.
  */
-export function installShortcutCommunityVideoPatch(): () => void {
-  const nativeModule = resolveNativeCommunityModule();
-  if (!nativeModule) return () => undefined;
+export function installCommunityVideoPatch(): () => void {
+  const videoComponent = resolveNativeCommunityVideoComponent();
+  if (!videoComponent) return () => undefined;
 
-  const videoPrototype = nativeModule.VideoComponent.prototype;
+  const videoPrototype = videoComponent.prototype;
 
   if (videoPatchUseCount === 0) {
     const playVideoDescriptor = Object.getOwnPropertyDescriptor(videoPrototype, 'PlayVideo');
@@ -233,7 +175,7 @@ export function installShortcutCommunityVideoPatch(): () => void {
     };
 
     const patchedPlayVideo: NativeCommunityVideoMethod = function (...args) {
-      if (!this || !isShortcutCommunityVideo(this, args)) return callOriginalPlayVideo(this, args);
+      if (!this || !isCurrentRouteShortcut()) return callOriginalPlayVideo(this, args);
 
       const videoId = this.props?.strVideoID;
       const normalizedVideoId = typeof videoId === 'string' ? videoId.trim() : '';
