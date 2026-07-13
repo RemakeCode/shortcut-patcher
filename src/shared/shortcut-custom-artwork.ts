@@ -9,7 +9,8 @@
 import type { SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
 
 interface ArtworkSourceMarker {
-  sourceOverview: SteamAppOverview;
+  sourceOverview?: SteamAppOverview;
+  useOfficialArtwork?: boolean;
 }
 
 interface StoredShortcutMapping {
@@ -62,9 +63,19 @@ export function setShortcutArtworkSource<T extends SteamAppOverview>(
   return mappedOverview;
 }
 
-function getMarkedArtworkSource(overview: SteamAppOverview): SteamAppOverview | undefined {
-  const marker = (overview as unknown as { [key: symbol]: ArtworkSourceMarker | undefined })[ARTWORK_SOURCE_MARKER];
-  return hasCustomArtwork(marker?.sourceOverview) ? marker.sourceOverview : undefined;
+/** Explicitly opts a mapped overview out of the localStorage shortcut-artwork fallback. */
+export function useOfficialArtworkSource<T extends SteamAppOverview>(mappedOverview: T): T {
+  Object.defineProperty(mappedOverview, ARTWORK_SOURCE_MARKER, {
+    configurable: false,
+    enumerable: false,
+    value: { useOfficialArtwork: true },
+    writable: false
+  });
+  return mappedOverview;
+}
+
+function getArtworkMarker(overview: SteamAppOverview): ArtworkSourceMarker | undefined {
+  return (overview as unknown as { [key: symbol]: ArtworkSourceMarker | undefined })[ARTWORK_SOURCE_MARKER];
 }
 
 function getMappedShortcutArtworkSource(
@@ -91,7 +102,10 @@ function getArtworkSource(
   appStore: AppStoreWithCustomArtwork,
   overview: SteamAppOverview
 ): SteamAppOverview | undefined {
-  return getMarkedArtworkSource(overview) ?? getMappedShortcutArtworkSource(appStore, overview);
+  const marker = getArtworkMarker(overview);
+  if (marker?.useOfficialArtwork) return undefined;
+  if (hasCustomArtwork(marker?.sourceOverview)) return marker.sourceOverview;
+  return getMappedShortcutArtworkSource(appStore, overview);
 }
 
 function getPatchMarker(helper: CustomArtworkHelper): CustomArtworkPatchMarker | undefined {

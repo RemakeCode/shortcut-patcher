@@ -1,5 +1,5 @@
 /**
- * Bounded access to Steam's mapped app-details store.
+ * Shared utility providing bounded access to Steam's mapped app-details store.
  *
  * Steam leaves RequestAppDetails pending for some syntactically valid but nonexistent
  * app IDs. Tab replacements use this boundary so those mappings can return to their
