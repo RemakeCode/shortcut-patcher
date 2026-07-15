@@ -320,10 +320,10 @@ const MappedAppDetailsTabs = ({ OriginalType, shortcutAppId, tabsProps }: Mapped
     }
 
     try {
-      if (hasPopulatedNativeAchievementData(mappedState.appId) || !achievementData) {
+      if (hasPopulatedNativeAchievementData(mappedState.appId)) {
         clearNativeAchievementRouteData(mappedState.appId);
         clearNativeAchievementDataForApp(mappedState.appId);
-      } else {
+      } else if (achievementData) {
         const achievementRouteOverview = createMappedAppOverview(sourceOverview, mappedState.details, {
           communityIconHash: mappedState.communityIconHash
         });
