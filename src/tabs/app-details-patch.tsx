@@ -28,6 +28,7 @@ import {
 
 const LOG_PREFIX = '[Game Shortcut Patcher][App Details Patch]';
 const SENTINEL_REFRESH_INTERVAL_MS = 10_000;
+const retainedAchievementAppIdsByShortcut = new Map<number, number>();
 const MAPPED_SECTIONS = new Set([
   'info',
   'spotlightdlc',
@@ -49,6 +50,13 @@ const MAPPED_SECTIONS = new Set([
   'playtestinvites',
   'controller'
 ]);
+
+function releaseRetainedAchievementApp(shortcutAppId: number, mappedAppId: number): void {
+  retainedAchievementAppIdsByShortcut.delete(shortcutAppId);
+  if ([...retainedAchievementAppIdsByShortcut.values()].includes(mappedAppId)) return;
+  clearNativeAchievementRouteData(mappedAppId);
+  clearNativeAchievementDataForApp(mappedAppId);
+}
 
 interface RouterContextValue {
   location?: {
@@ -196,6 +204,14 @@ const MappedAppDetailsTabs = ({ OriginalType, shortcutAppId, tabsProps }: Mapped
   const [activeRegistrationKey, setActiveRegistrationKey] = useState<string | null>(null);
 
   useEffect(() => {
+    const retainedAppId = retainedAchievementAppIdsByShortcut.get(numericShortcutAppId);
+    if (retainedAppId !== undefined && retainedAppId !== mappedAppId) {
+      releaseRetainedAchievementApp(numericShortcutAppId, retainedAppId);
+    }
+    if (mappedAppId !== null) retainedAchievementAppIdsByShortcut.set(numericShortcutAppId, mappedAppId);
+  }, [mappedAppId, numericShortcutAppId]);
+
+  useEffect(() => {
     if (!mappedAppId || !sourceOverview) {
       setMappedState(null);
       return undefined;
@@ -337,11 +353,7 @@ const MappedAppDetailsTabs = ({ OriginalType, shortcutAppId, tabsProps }: Mapped
     }
 
     setActiveRegistrationKey(expectedRegistrationKey);
-    return () => {
-      unregister();
-      clearNativeAchievementRouteData(mappedState.appId);
-      clearNativeAchievementDataForApp(mappedState.appId);
-    };
+    return unregister;
   }, [
     achievementData,
     achievementState?.includeSentinel,
@@ -462,5 +474,6 @@ export function installAppDetailsPatch(): () => void {
         candidate.type = originalType;
       }
     }
+    retainedAchievementAppIdsByShortcut.clear();
   };
 }
