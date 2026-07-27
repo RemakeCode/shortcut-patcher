@@ -1,11 +1,11 @@
 {
   "name": "Game Shortcut Patcher",
-  "author": "afkRightNow",
+  "author": "afk-RightNow",
   "flags": ["debug"],
   "api_version": 1,
   "publish": {
-    "tags": [""],
-    "description": "Patch the game page ...",
+    "tags": ["Library", "GameInfo", "Post Summary"],
+    "description": "Patch the game details page with actual steam content",
     "image": ""
   }
 }
