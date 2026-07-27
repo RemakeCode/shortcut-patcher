@@ -1,3 +1,13 @@
+export class FetchError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+    this.name = 'FetchError';
+  }
+}
+
 export class Fetcher {
   private readonly baseUrl: string;
 
@@ -65,6 +75,6 @@ export class Fetcher {
       body && typeof body === 'object' && 'message' in body && typeof body.message === 'string'
         ? body.message
         : `Request failed with ${response.status}`;
-    throw new Error(message);
+    throw new FetchError(message, response.status);
   }
 }

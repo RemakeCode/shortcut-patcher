@@ -7,15 +7,11 @@
  * custom asset resolution; all mapped content and navigation continue using the Steam app ID.
  */
 import type { SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
+import { getMappingsSnapshot } from '@/shared/backend-state/state-service';
 
 interface ArtworkSourceMarker {
   sourceOverview?: SteamAppOverview;
   useOfficialArtwork?: boolean;
-}
-
-interface StoredShortcutMapping {
-  shortcutAppId?: unknown;
-  steamAppId?: unknown;
 }
 
 interface ArtworkAwareOverview extends SteamAppOverview {
@@ -37,7 +33,6 @@ interface CustomArtworkPatchMarker {
 
 const ARTWORK_SOURCE_MARKER = Symbol.for('game-shortcut-patcher.shortcut-artwork-source');
 const CUSTOM_ARTWORK_PATCH_MARKER = Symbol.for('game-shortcut-patcher.custom-artwork-helper');
-const MAPPINGS_STORAGE_KEY = 'game-shortcut-patcher.mappings';
 const CUSTOM_ARTWORK_HELPERS: CustomArtworkHelperName[] = [
   'GetCustomVerticalCapsuleURLs',
   'GetCustomLandcapeImageURLs',
@@ -63,7 +58,7 @@ export function setShortcutArtworkSource<T extends SteamAppOverview>(
   return mappedOverview;
 }
 
-/** Explicitly opts a mapped overview out of the localStorage shortcut-artwork fallback. */
+/** Explicitly opts a mapped overview out of the hydrated mapping artwork fallback. */
 export function useOfficialArtworkSource<T extends SteamAppOverview>(mappedOverview: T): T {
   Object.defineProperty(mappedOverview, ARTWORK_SOURCE_MARKER, {
     configurable: false,
@@ -84,20 +79,14 @@ function getMappedShortcutArtworkSource(
 ): SteamAppOverview | undefined {
   if ((overview as ArtworkAwareOverview).subscribed_to) return undefined;
 
-  try {
-    const rawMappings = localStorage.getItem(MAPPINGS_STORAGE_KEY);
-    const mappings = rawMappings ? (JSON.parse(rawMappings) as StoredShortcutMapping[]) : [];
-    const sourceAppId = Array.isArray(mappings)
-      ? mappings.find((mapping) => Number(mapping.steamAppId) === overview.appid)?.shortcutAppId
-      : undefined;
-    const sourceOverview = appStore.GetAppOverviewByAppID(Number(sourceAppId));
-    return hasCustomArtwork(sourceOverview) ? sourceOverview : undefined;
-  } catch {
-    return undefined;
-  }
+  const sourceAppId = getMappingsSnapshot().find(
+    (mapping) => Number(mapping.steamAppId) === overview.appid
+  )?.shortcutAppId;
+  const sourceOverview = appStore.GetAppOverviewByAppID(Number(sourceAppId));
+  return hasCustomArtwork(sourceOverview) ? sourceOverview : undefined;
 }
 
-/** Finds custom artwork from an explicit marker first, then from persisted mappings across CEF contexts. */
+/** Finds custom artwork from an explicit marker first, then from the hydrated mapping registry. */
 function getArtworkSource(
   appStore: AppStoreWithCustomArtwork,
   overview: SteamAppOverview

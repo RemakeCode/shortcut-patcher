@@ -9,9 +9,9 @@
 import type { AppAchievement } from '@decky/ui/dist/globals/steam-client/App';
 import type { Screenshot } from '@decky/ui/dist/globals/steam-client/Screenshots';
 import { findModuleExport } from '@decky/ui';
+import { isMappingCurrent } from '@/shared/backend-state/state-service';
 
 const LOG_PREFIX = '[Game Shortcut Patcher][Activity Patch]';
-const MAPPINGS_STORAGE_KEY = 'game-shortcut-patcher.mappings';
 const USER_NEWS_PATCH_MARKER = Symbol.for('game-shortcut-patcher.activity-user-news-patch');
 const POST_GAME_GET_PATCH_MARKER = Symbol.for('game-shortcut-patcher.activity-post-game-get-patch');
 const PARTNER_EVENT_HISTORY_PATCH_MARKER = Symbol.for('game-shortcut-patcher.activity-partner-event-history-patch');
@@ -19,11 +19,6 @@ const SHORTCUT_SCREENSHOT_APP_ID_MASK = 0x00ff_ffff;
 const SHORTCUT_GAME_ID_TYPE = 0x0200_0000n;
 const STEAM_LOOPBACK_BASE_URL = 'https://steamloopback.host/';
 const MEDIA_REQUEST_TIMEOUT_MS = 10_000;
-
-interface StoredShortcutMapping {
-  shortcutAppId?: unknown;
-  steamAppId?: unknown;
-}
 
 interface ActivityRegistrationInput {
   shortcutAppId: number;
@@ -260,21 +255,7 @@ const partnerEventHistoryPatches = new Map<RouterHistory, RouterHistoryPatch>();
 
 function isMappedRegistrationCurrent(registration: ActivityRegistration): boolean {
   if (activeRegistrations.get(registration.mappedAppId)?.token !== registration.token) return false;
-
-  try {
-    const rawMappings = localStorage.getItem(MAPPINGS_STORAGE_KEY);
-    const mappings = rawMappings ? (JSON.parse(rawMappings) as StoredShortcutMapping[]) : [];
-    return (
-      Array.isArray(mappings) &&
-      mappings.some(
-        (mapping) =>
-          Number(mapping.shortcutAppId) === registration.shortcutAppId &&
-          Number(mapping.steamAppId) === registration.mappedAppId
-      )
-    );
-  } catch {
-    return false;
-  }
+  return isMappingCurrent(registration.shortcutAppId, registration.mappedAppId);
 }
 
 function getPatchMarker<Method>(method: Method, marker: symbol): MethodPatchMarker<Method> | undefined {

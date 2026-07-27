@@ -3,12 +3,13 @@
  *
  * Steam's App Details summary, full achievement page, and Decky plugin may use different
  * CEF/module contexts. This module therefore combines a scoped SteamClient interception,
- * a cross-context serialized payload, and synchronization with Steam's private MobX cache.
+ * a same-origin localStorage payload, and synchronization with Steam's private MobX cache.
  * Every patched method and replaced cache entry is restored during plugin teardown.
  */
 import type { AppAchievement, AppAchievementResponse, SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
 import { findModule } from '@decky/ui';
 import { EResult } from '@decky/ui/dist/globals/steam-client/shared';
+import { getMappingsSnapshot } from '@/shared/backend-state/state-service';
 import { getNativeAchievementData, getNativeAchievementRouteData } from '@/tabs/your-stuff-tab/achievement-store-patch';
 
 interface AchievementRoutePatchMarker {
@@ -21,15 +22,10 @@ interface AppOverviewPatchMarker {
 
 const ACHIEVEMENT_ROUTE_PATCH_MARKER = Symbol.for('game-shortcut-patcher.get-my-achievements-patch');
 const APP_OVERVIEW_PATCH_MARKER = Symbol.for('game-shortcut-patcher.get-achievement-app-overview-patch');
-const MAPPINGS_STORAGE_KEY = 'game-shortcut-patcher.mappings';
 const ROUTE_ACHIEVEMENTS_STORAGE_PREFIX = 'game-shortcut-patcher.route-achievements.';
 const routeAppOverviews = new Map<number, SteamAppOverview>();
 const routeAchievements = new Map<number, AppAchievement[]>();
 const persistedRouteAppIds = new Set<number>();
-
-interface StoredShortcutMapping {
-  steamAppId?: unknown;
-}
 
 interface NativeAchievementPageData {
   achieved: Record<string, AppAchievement>;
@@ -93,9 +89,7 @@ function isMappedNonOwnedApp(appId: number): boolean {
     const details = window.appDetailsStore.GetAppDetails(appId);
     if (details?.bIsSubscribedTo) return false;
 
-    const rawMappings = localStorage.getItem(MAPPINGS_STORAGE_KEY);
-    const mappings = rawMappings ? (JSON.parse(rawMappings) as StoredShortcutMapping[]) : [];
-    return Array.isArray(mappings) && mappings.some((mapping) => Number(mapping.steamAppId) === appId);
+    return getMappingsSnapshot().some((mapping) => Number(mapping.steamAppId) === appId);
   } catch {
     return false;
   }
@@ -120,7 +114,7 @@ function persistRouteAchievements(appId: number, achievements: AppAchievement[])
     localStorage.setItem(`${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`, JSON.stringify(achievements));
     persistedRouteAppIds.add(appId);
   } catch {
-    // The in-memory marker and registry remain usable in contexts where storage is unavailable.
+    // The in-memory registry remains usable in contexts where storage is unavailable.
   }
 }
 
