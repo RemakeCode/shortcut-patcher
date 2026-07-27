@@ -54,9 +54,11 @@ interface NativeUserNewsRequest {
 
 interface NativeProtoConstructor<Value> {
   fromObject(value: Record<string, unknown>): Value;
-  M(): {
-    fields: Record<string, NativeProtoField<unknown>>;
-  };
+  M?(): NativeProtoMetadata;
+}
+
+interface NativeProtoMetadata {
+  fields: Record<string, NativeProtoField<unknown>>;
 }
 
 interface NativeProtoField<Value> {
@@ -375,6 +377,22 @@ function getImageFilename(imageUrl: string): string {
   return imageUrl.split('/').pop() ?? '';
 }
 
+function getProtoFields(value: unknown, context: string): NativeProtoMetadata['fields'] | undefined {
+  const constructor = (value as { constructor?: Partial<NativeProtoConstructor<unknown>> } | null)?.constructor;
+  const getMetadata = constructor?.M;
+  if (typeof getMetadata !== 'function') {
+    console.error(`${LOG_PREFIX} Steam protobuf metadata is unavailable for ${context}.`);
+    return undefined;
+  }
+
+  const fields = getMetadata.call(constructor)?.fields;
+  if (!fields) {
+    console.error(`${LOG_PREFIX} Steam returned invalid protobuf metadata for ${context}.`);
+    return undefined;
+  }
+  return fields;
+}
+
 /** Mutates only the response object returned to the currently active shortcut Activity feed. */
 function mergeAchievementEvents(
   response: NativeUserNewsResponse,
@@ -385,7 +403,9 @@ function mergeAchievementEvents(
   if (!actorSteamId) return;
 
   const body = response.Body();
-  const fields = body.constructor.M().fields;
+  const fields = getProtoFields(body, 'the UserNews response');
+  if (!fields) return;
+
   const NewsEvent = fields.news?.c as NativeProtoConstructor<NativeNewsEvent> | undefined;
   const AchievementDisplay = fields.achievement_display_data?.c as
     NativeProtoConstructor<NativeAchievementDisplay> | undefined;
@@ -428,7 +448,10 @@ function mergeAchievementEvents(
     body.add_achievement_display_data(display);
   }
 
-  const AchievementData = display.constructor.M().fields.achievements?.c as
+  const displayFields = getProtoFields(display, 'the achievement display');
+  if (!displayFields) return;
+
+  const AchievementData = displayFields.achievements?.c as
     NativeProtoConstructor<NativeAchievementDisplayEntry> | undefined;
   if (!AchievementData) return;
 
@@ -859,7 +882,11 @@ export function installActivityPatch(): () => void {
           activeRegistrations.get(registration.mappedAppId)?.token === token &&
           isMappedRegistrationCurrent(registration)
         ) {
-          mergeAchievementEvents(response, requestObject, registration);
+          try {
+            mergeAchievementEvents(response, requestObject, registration);
+          } catch (error: unknown) {
+            console.error(`${LOG_PREFIX} Mapped achievement Activity injection failed.`, error);
+          }
         }
         return response;
       });
