@@ -4,6 +4,7 @@ node_modules
 
 dist
 .task
+.air/
 
 
 .agents/
@@ -18,5 +19,7 @@ openspec/
 */**/.DS_Store
 .DS_Store
 AGENTS.md
-out
-
+backend/bin/
+package/
+__pycache__/
+*.pyc
