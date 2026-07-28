@@ -1,34 +1,70 @@
-import { useEffect } from 'react';
-import type { FC } from 'react';
 import { useState } from 'react';
-import {
-  PanelSection,
-  PanelSectionRow,
-  Field,
-  Dropdown,
-  TextField,
-  SingleDropdownOption,
-  DialogButton
-} from '@decky/ui';
+import type { FC } from 'react';
+import { Dropdown, Field, Focusable, PanelSection, PanelSectionRow, ToggleField } from '@decky/ui';
+import type { SingleDropdownOption } from '@decky/ui';
+import { FiX } from 'react-icons/fi';
+import { SteamAppSearchForm } from '@/qam/steam-app-search/steam-app-search-form';
 import { useShortcuts } from '@/shared/hooks/useShortcuts';
-
 import { useShortcutMappings } from '@/shared/hooks/useShortcutMappings';
+import { useSettings } from '@/shared/hooks/useSettings';
+
+const PENDING_APP_ID_TIMEOUT_MS = 1000;
+
+const shortcutMappingPanelStyles = `
+  .gsp-shortcut-mapping-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .gsp-remove-mapping-button {
+    display: flex;
+    width: 24px;
+    min-width: 24px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .gsp-remove-mapping-button-focused {
+    color: white;
+    background: rgba(255, 255, 255, 0.18);
+  }
+`;
+
 let _pendingAppId: string | null = null;
+let _pendingAppIdTimeout: number | undefined;
+
+function clearPendingAppId() {
+  _pendingAppId = null;
+  if (_pendingAppIdTimeout !== undefined) {
+    window.clearTimeout(_pendingAppIdTimeout);
+    _pendingAppIdTimeout = undefined;
+  }
+}
+
+function preservePendingAppId(appId: string) {
+  clearPendingAppId();
+  _pendingAppId = appId;
+  _pendingAppIdTimeout = window.setTimeout(clearPendingAppId, PENDING_APP_ID_TIMEOUT_MS);
+}
+
+function consumePendingAppId() {
+  const appId = _pendingAppId;
+  clearPendingAppId();
+  return appId;
+}
 
 const ShortcutMappingPanel: FC = () => {
   const shortcuts = useShortcuts();
   const { mappings, setMapping, removeMapping } = useShortcutMappings();
-  const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
-  const [steamAppId, setSteamAppId] = useState('');
-
-  useEffect(() => {
-    if (_pendingAppId !== null && selectedAppId === null) {
-      const id = _pendingAppId;
-      setSelectedAppId(id);
-      const existing = mappings.find((m) => m.shortcutAppId === id)?.steamAppId;
-      setSteamAppId(existing ?? '');
-    }
-  }, []);
+  const { showUnlockedAchievements, setShowUnlockedAchievements } = useSettings();
+  const [selectedAppId, setSelectedAppId] = useState<string | null>(consumePendingAppId);
 
   const dropdownOptions: Array<SingleDropdownOption> = shortcuts.map((s) => ({
     data: s.appid,
@@ -36,35 +72,42 @@ const ShortcutMappingPanel: FC = () => {
   }));
 
   const existingMapping = selectedAppId ? mappings.find((m) => m.shortcutAppId === selectedAppId) : undefined;
+  const selectedShortcut = selectedAppId ? shortcuts.find((shortcut) => shortcut.appid === selectedAppId) : undefined;
+  const mappingFlowActive = selectedShortcut !== undefined;
 
   const handleDropdownChange = (value: SingleDropdownOption) => {
-    const appid = typeof value === 'object' ? value.data : value;
-    _pendingAppId = appid;
+    const appid = String(value.data);
+    preservePendingAppId(appid);
     setSelectedAppId(appid);
-    const existing = mappings.find((m) => m.shortcutAppId === appid)?.steamAppId;
-    setSteamAppId(existing ?? '');
   };
 
-  const handleSave = () => {
+  const handleSave = async (steamAppId: string) => {
     if (selectedAppId === null) return;
-    setMapping(selectedAppId, steamAppId);
-    _pendingAppId = null;
+    await setMapping(selectedAppId, steamAppId);
+    clearPendingAppId();
     setSelectedAppId(null);
-    setSteamAppId('');
   };
 
   const handleRemove = (shortcutId: string) => {
-    removeMapping(shortcutId);
-    if (shortcutId === selectedAppId) {
-      _pendingAppId = null;
-      setSelectedAppId(null);
-      setSteamAppId('');
-    }
+    void removeMapping(shortcutId)
+      .then(() => {
+        if (shortcutId === selectedAppId) {
+          clearPendingAppId();
+          setSelectedAppId(null);
+        }
+      })
+      .catch((error: unknown) => console.error('[Game Shortcut Patcher] failed to remove mapping', error));
+  };
+
+  const handleCancel = () => {
+    clearPendingAppId();
+    setSelectedAppId(null);
   };
 
   return (
     <PanelSection title='Shortcut Mappings'>
-      <PanelSectionRow>
+      <style>{shortcutMappingPanelStyles}</style>
+      <div className='gsp-shortcut-mapping-editor'>
         <Dropdown
           rgOptions={dropdownOptions}
           selectedOption={selectedAppId}
@@ -72,27 +115,16 @@ const ShortcutMappingPanel: FC = () => {
           menuLabel='Game Shortcuts'
           onChange={handleDropdownChange}
         />
-      </PanelSectionRow>
-      {selectedAppId !== null && (
-        <>
-          <PanelSectionRow>
-            <TextField
-              label='Steam App ID'
-              mustBeNumeric
-              value={steamAppId}
-              onChange={(e) => setSteamAppId(e.target.value)}
-            />
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <DialogButton
-              disabled={steamAppId.trim() === '' || steamAppId === (existingMapping?.steamAppId ?? '')}
-              onClick={handleSave}
-            >
-              Save
-            </DialogButton>
-          </PanelSectionRow>
-        </>
-      )}
+        {selectedShortcut !== undefined && (
+          <SteamAppSearchForm
+            key={selectedShortcut.appid}
+            shortcut={selectedShortcut}
+            currentSteamAppId={existingMapping?.steamAppId}
+            onSave={handleSave}
+            onCancel={handleCancel}
+          />
+        )}
+      </div>
       {mappings.length > 0 && (
         <>
           <PanelSectionRow>
@@ -103,17 +135,35 @@ const ShortcutMappingPanel: FC = () => {
             return (
               <PanelSectionRow key={m.shortcutAppId}>
                 <Field label={name} description={`Steam ID: ${m.steamAppId}`}>
-                  <span
+                  <Focusable
+                    className='gsp-remove-mapping-button'
+                    focusClassName='gsp-remove-mapping-button-focused'
+                    role='button'
+                    aria-label={`Remove mapping for ${name}`}
+                    onActivate={() => handleRemove(m.shortcutAppId)}
                     onClick={() => handleRemove(m.shortcutAppId)}
-                    style={{ cursor: 'pointer', color: 'var(--text-muted)' }}
                   >
-                    ✕
-                  </span>
+                    <FiX aria-hidden size={16} />
+                  </Focusable>
                 </Field>
               </PanelSectionRow>
             );
           })}
         </>
+      )}
+      {!mappingFlowActive && (
+        <PanelSectionRow>
+          <ToggleField
+            label='Show Unlocked Achievements from Sentinel'
+            description='Show Sentinel achievement unlocks and progress in Steam.'
+            checked={showUnlockedAchievements}
+            onChange={(value) => {
+              void setShowUnlockedAchievements(value).catch((error: unknown) =>
+                console.error('[Game Shortcut Patcher] failed to update settings', error)
+              );
+            }}
+          />
+        </PanelSectionRow>
       )}
     </PanelSection>
   );

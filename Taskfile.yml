@@ -1,104 +1,180 @@
 version: '3'
 
-interval: 2s
+interval: 300ms
 
 vars:
-  PLUGIN_DIR: '{{.HOME}}/homebrew/plugins/game-shortcut-patcher'
+  PLUGIN_SLUG: game-shortcut-patcher
+  PACKAGE_DIR: package
+  PACKAGE_ROOT: '{{.PACKAGE_DIR}}/{{.PLUGIN_SLUG}}'
+  PACKAGE_ARCHIVE: '{{.PACKAGE_DIR}}/{{.PLUGIN_SLUG}}.zip'
+  DECKY_PLUGIN_DIR: '{{.HOME}}/homebrew/plugins'
 
 tasks:
   default:
-    desc: Build and deploy
-    deps: [deploy]
+    cmds:
+      - task --list
 
   build:
-    desc: Build the rollup frontend
-    method: timestamp
-    sources:
-      - src/**/*.ts
-      - src/**/*.tsx
-      - rollup.config.js
-      - plugin.json
-      - tsconfig.json
-    generates:
-      - dist/index.js
-      - dist/index.js.map
-    cmds:
-      - npm run build
+    desc: Build the frontend and Linux amd64 backend
+    deps:
+      - frontend
+      - backend
 
-  out:
-    desc: Assemble plugin files into out/
-    method: timestamp
+  test:
+    desc: Run backend and frontend verification
+    deps:
+      - test:backend
+      - test:frontend
+
+  vet:
+    desc: Run Go static analysis
+    dir: backend/src
+    cmds:
+      - go vet ./...
+
+  test:backend:
+    internal: true
+    dir: backend/src
+    cmds:
+      - go test -race ./...
+
+  test:frontend:
+    internal: true
+    cmds:
+      - npx tsc --noEmit
+
+  package:
+    desc: Build the plugin and create package/game-shortcut-patcher.zip
+    cmds:
+      - task: build
+      - task: package:artifact
+
+  package:verify:
+    desc: Verify the packaged Decky plugin structure
+    preconditions:
+      - test -f "{{.PACKAGE_ARCHIVE}}"
+      - sh: command -v bsdtar
+        msg: bsdtar is required to inspect the plugin ZIP
+    cmds:
+      - |
+        set -eu
+        archive="{{.PACKAGE_ARCHIVE}}"
+        temp_dir="$(mktemp -d)"
+        trap 'rm -rf "$temp_dir"' EXIT
+        bsdtar -xf "$archive" -C "$temp_dir"
+        test "$(find "$temp_dir" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" -eq 1
+        root="$temp_dir/{{.PLUGIN_SLUG}}"
+        test -d "$root"
+        test -f "$root/plugin.json"
+        test -f "$root/package.json"
+        test -f "$root/main.py"
+        test -f "$root/dist/index.js"
+        test -x "$root/bin/gsp-backend"
+
+  package:sync:
+    internal: true
+    preconditions:
+      - test -x backend/bin/gsp-backend
+      - test -f dist/index.js
+    cmds:
+      - rm -rf "{{.PACKAGE_ROOT}}"
+      - mkdir -p "{{.PACKAGE_ROOT}}/bin" "{{.PACKAGE_ROOT}}/dist"
+      - cp plugin.json package.json main.py "{{.PACKAGE_ROOT}}/"
+      - cp backend/bin/gsp-backend "{{.PACKAGE_ROOT}}/bin/"
+      - cp -R dist/. "{{.PACKAGE_ROOT}}/dist/"
+
+  package:artifact:
+    internal: true
+    preconditions:
+      - sh: command -v bsdtar
+        msg: bsdtar is required to create the plugin ZIP
+    cmds:
+      - task: package:sync
+      - rm -f "{{.PACKAGE_ARCHIVE}}"
+      - bsdtar -a -cf "{{.PACKAGE_ARCHIVE}}" -C "{{.PACKAGE_DIR}}" "{{.PLUGIN_SLUG}}"
+
+  deploy:
+    desc: Synchronize package contents and copy them into Decky's plugin directory
+    preconditions:
+      - sh: command -v sudo
+        msg: sudo is required to deploy the plugin
+      - sh: command -v rsync
+        msg: rsync is required to deploy the plugin
+    cmds:
+      - task: package:sync
+      - 'sudo -n rsync -a --delete "{{.ROOT_DIR}}/{{.PACKAGE_ROOT}}/" "{{.DECKY_PLUGIN_DIR}}/{{.PLUGIN_SLUG}}/"'
+
+  clean:
+    desc: Remove all generated build and package files
+    cmds:
+      - rm -rf dist package backend/bin
+
+  dev:
+    desc: Watch the frontend and Go backend, then deploy successful builds to Decky
+    platforms: [linux]
+    preconditions:
+      - sh: command -v air
+        msg: Air is required for Go development
+      - sh: command -v npm
+        msg: npm is required for frontend development
+      - sh: command -v flock
+        msg: flock is required to serialize parallel deployments
+      - sh: command -v rsync
+        msg: rsync is required to deploy the plugin
+      - sh: command -v sudo
+        msg: sudo is required to deploy the plugin
+    cmds:
+      - task --parallel frontend backend
+      - task: deploy
+      - task --parallel dev:frontend dev:backend
+
+  dev:frontend:
+    cmds:
+      - task --watch dev:frontend:build
+
+  dev:frontend:build:
     sources:
+      - src/**/*
       - main.py
       - plugin.json
       - package.json
-      - dist/index.js
-      - dist/index.js.map
-    generates:
-      - out/main.py
-      - out/plugin.json
-      - out/package.json
-      - out/dist/index.js
-      - out/dist/index.js.map
+      - package-lock.json
+      - rollup.config.js
+      - tsconfig.json
     cmds:
-      - rm -rf out
-      - mkdir -p out/dist
-      - cp main.py plugin.json package.json out/
-      - cp dist/index.js dist/index.js.map out/dist/
+      - NODE_ENV=development npm run build
+      - task: dev:deploy
 
-  deploy:
-    desc: Build and deploy to Decky plugin directory
+  dev:backend:
     cmds:
-      - task: build
-      - task: deploy-current
+      - air -c .air.toml
 
-  deploy-current:
-    desc: Deploy current dist/ to Decky plugin directory
+  dev:backend:build:
+    cmds:
+      - task: backend
+      - task: dev:deploy
+
+  dev:deploy:
     internal: true
-    deps: [out]
+    preconditions:
+      - sh: command -v flock
+        msg: flock is required to serialize parallel deployments
     cmds:
-      - sudo rm -rf '{{.PLUGIN_DIR}}'
-      - sudo mkdir -p '{{.PLUGIN_DIR}}'
-      - sudo cp -r out/. '{{.PLUGIN_DIR}}'
+      - mkdir -p .task
+      - flock .task/gsp-deploy.lock task deploy
 
-  dev:
-    desc: Watch for changes, rebuild and deploy
+  frontend:
+    desc: Build the Decky frontend
     cmds:
-      - rm -f dist/index.js dist/index.js.map
-      - task: dev-run
+      - npm run build
 
-  dev-run:
-    internal: true
-    deps:
-      - dev-rollup
-      - dev-deploy-watch
-
-  dev-rollup:
-    desc: Run Rollup in watch mode
-    internal: true
+  backend:
+    desc: Build the Linux amd64 Go backend
+    dir: backend/src
+    env:
+      CGO_ENABLED: '0'
+      GOOS: linux
+      GOARCH: amd64
     cmds:
-      - npm run dev
-
-  dev-deploy-watch:
-    desc: Run deploy watcher
-    internal: true
-    cmds:
-      - |
-        while [ ! -s dist/index.js ] || [ ! -s dist/index.js.map ]; do
-          sleep 1
-        done
-      - task: deploy-current
-      - '{{.TASK_EXE}} --silent dev-watch >/dev/null'
-
-  dev-watch:
-    watch: true
-    sources:
-      - dist/index.js
-    cmds:
-      - task: deploy-current
-        if: test -s dist/index.js && test -s dist/index.js.map
-
-  clean:
-    desc: Remove all build artifacts
-    cmds:
-      - rm -rf dist out
+      - mkdir -p ../bin
+      - go build -trimpath -ldflags='-s -w -buildid=' -o ../bin/gsp-backend ./cmd/gsp-backend

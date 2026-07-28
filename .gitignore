@@ -1,15 +1,12 @@
 
 node_modules
-.next
-yarn.lock
-package-lock.json
-public
+
+
 dist
 .task
-frontend/node_modules
-/frontend/bindings/
-frontend/dist
-/decky-plugin/node_modules
+.air/
+
+
 .agents/
 .idea/
 dist/
@@ -19,13 +16,10 @@ dist/
 openspec/
 .serena/
 
-/build/frontend/
-/build/.task/
-/build/bin/
-/bin
-node_modules
-
 */**/.DS_Store
 .DS_Store
 AGENTS.md
-/decky-plugin/out/
+backend/bin/
+package/
+__pycache__/
+*.pyc

@@ -1,0 +1,219 @@
+/**
+ * Shared utility for loading and adapting mapped Steam achievement definitions with optional Sentinel state.
+ *
+ * Both Your Stuff and Activity use this provider so public catalog requests, Sentinel
+ * matching, hidden-state handling, images, progress, and session caching stay identical.
+ */
+import type { AppAchievement, AppDetails } from '@decky/ui/dist/globals/steam-client/App';
+import { Fetcher } from '@/shared/fetcher';
+import { getNumber } from '@/shared/utils/utils';
+
+const GAME_ACHIEVEMENTS_URL = 'https://api.steampowered.com/IPlayerService/GetGameAchievements/v1';
+const SENTINEL_GAMES_URL = 'http://localhost:48211/decky-backend/games';
+const STEAM_COMMUNITY_IMAGES_URL = 'https://shared.steamstatic.com/community_assets/images/apps';
+const fetcher = new Fetcher();
+
+interface PublicAchievement {
+  internal_name?: unknown;
+  localized_name?: unknown;
+  localized_desc?: unknown;
+  icon?: unknown;
+  icon_gray?: unknown;
+  hidden?: unknown;
+  player_percent_unlocked?: unknown;
+  min_progress_int?: unknown;
+  max_progress_int?: unknown;
+}
+
+interface GameAchievementsResponse {
+  response?: {
+    achievements?: PublicAchievement[];
+  };
+}
+
+interface SentinelAchievementState {
+  earned?: unknown;
+  earned_time?: unknown;
+  progress?: unknown;
+  max_progress?: unknown;
+}
+
+interface SentinelAchievement {
+  Name?: unknown;
+  CurrentAch?: SentinelAchievementState;
+}
+
+interface SentinelGame {
+  AppID?: unknown;
+  Achievement?: {
+    List?: SentinelAchievement[];
+  };
+}
+
+export interface MappedAchievementData {
+  details: AppDetails['achievements'];
+  route: AppAchievement[];
+  sentinelMatched: boolean;
+  snapshotKey: string;
+}
+
+interface MappedAchievementRequestOptions {
+  refreshSentinel?: boolean;
+}
+
+const achievementCatalogRequests = new Map<number, Promise<PublicAchievement[]>>();
+let sentinelGamesRequest: Promise<SentinelGame[]> | undefined;
+let sentinelGamesSnapshot: SentinelGame[] | undefined;
+
+function isPublicAchievement(value: PublicAchievement): boolean {
+  return (
+    typeof value.internal_name === 'string' &&
+    typeof value.localized_name === 'string' &&
+    typeof value.localized_desc === 'string' &&
+    typeof value.icon_gray === 'string' &&
+    typeof value.player_percent_unlocked === 'string'
+  );
+}
+
+/** Successful public catalogs are reused by every mapped tab for the plugin session. */
+function requestPublicAchievementCatalog(appId: number): Promise<PublicAchievement[]> {
+  const cachedRequest = achievementCatalogRequests.get(appId);
+  if (cachedRequest) return cachedRequest;
+
+  const request = fetcher
+    .get<GameAchievementsResponse>(`${GAME_ACHIEVEMENTS_URL}?appid=${appId}&language=english`)
+    .then((payload) => {
+      const achievements = payload.response?.achievements?.filter(isPublicAchievement) ?? [];
+      if (achievements.length === 0) throw new Error('Steam public achievement catalog was unavailable');
+      return achievements;
+    })
+    .catch((error) => {
+      achievementCatalogRequests.delete(appId);
+      throw error;
+    });
+
+  achievementCatalogRequests.set(appId, request);
+  return request;
+}
+
+/** Reuses settled Sentinel data until an active mapped page explicitly requests revalidation. */
+function requestSentinelGames(refresh: boolean): Promise<SentinelGame[]> {
+  if (sentinelGamesRequest) return sentinelGamesRequest;
+  if (!refresh && sentinelGamesSnapshot) return Promise.resolve(sentinelGamesSnapshot);
+
+  const request = fetcher.get<SentinelGame[]>(SENTINEL_GAMES_URL);
+  sentinelGamesRequest = request;
+  void request.then(
+    (games) => {
+      sentinelGamesSnapshot = games;
+      if (sentinelGamesRequest === request) sentinelGamesRequest = undefined;
+    },
+    () => {
+      if (sentinelGamesRequest === request) sentinelGamesRequest = undefined;
+    }
+  );
+
+  return request;
+}
+
+function getAchievementImageUrl(appId: number, iconHash: unknown): string {
+  if (typeof iconHash !== 'string' || !iconHash) return '';
+
+  const filename = iconHash.endsWith('.jpg') ? iconHash : `${iconHash}.jpg`;
+  return `${STEAM_COMMUNITY_IMAGES_URL}/${appId}/${filename}`;
+}
+
+function getSentinelStates(game?: SentinelGame): Map<string, SentinelAchievementState> {
+  const states = new Map<string, SentinelAchievementState>();
+
+  for (const achievement of game?.Achievement?.List ?? []) {
+    if (typeof achievement.Name === 'string' && achievement.CurrentAch) {
+      states.set(achievement.Name, achievement.CurrentAch);
+    }
+  }
+
+  return states;
+}
+
+function createNativeAchievement(
+  appId: number,
+  achievement: PublicAchievement,
+  sentinelState?: SentinelAchievementState
+): AppAchievement {
+  const achieved = sentinelState?.earned === true;
+  const maximumProgress = getNumber(sentinelState?.max_progress, getNumber(achievement.max_progress_int));
+  const currentProgress = getNumber(sentinelState?.progress, achieved ? maximumProgress : 0);
+
+  return {
+    strID: achievement.internal_name as string,
+    strName: achievement.localized_name as string,
+    strDescription: achievement.localized_desc as string,
+    strImage: getAchievementImageUrl(appId, achieved ? achievement.icon : achievement.icon_gray),
+    bHidden: achievement.hidden === true && !achieved,
+    bAchieved: achieved,
+    rtUnlocked: getNumber(sentinelState?.earned_time),
+    flAchieved: getNumber(achievement.player_percent_unlocked),
+    flMinProgress: getNumber(achievement.min_progress_int),
+    flCurrentProgress: currentProgress,
+    flMaxProgress: maximumProgress
+  };
+}
+
+function createMappedAchievementData(
+  appId: number,
+  catalog: PublicAchievement[],
+  sentinelGame?: SentinelGame
+): MappedAchievementData {
+  const sentinelStates = getSentinelStates(sentinelGame);
+  const achievements = catalog.map((achievement) =>
+    createNativeAchievement(appId, achievement, sentinelStates.get(achievement.internal_name as string))
+  );
+  const unlocked = achievements.filter((achievement) => achievement.bAchieved);
+
+  return {
+    details: {
+      vecHighlight: unlocked.filter((achievement) => !achievement.bHidden),
+      vecUnachieved: achievements.filter((achievement) => !achievement.bAchieved && !achievement.bHidden),
+      vecAchievedHidden: unlocked.filter((achievement) => achievement.bHidden),
+      nTotal: achievements.length,
+      nAchieved: unlocked.length
+    } as AppDetails['achievements'],
+    route: achievements,
+    sentinelMatched: Boolean(sentinelGame),
+    snapshotKey: JSON.stringify(
+      achievements.map((achievement) => [
+        achievement.strID,
+        achievement.bAchieved,
+        achievement.bHidden,
+        achievement.rtUnlocked,
+        achievement.flCurrentProgress,
+        achievement.flMaxProgress,
+        achievement.strImage
+      ])
+    )
+  };
+}
+
+/**
+ * Returns the final adapted collection. Sentinel failure deliberately degrades to a locked
+ * public catalog so native mapped content can continue rendering.
+ */
+export async function requestMappedAchievementData(
+  appId: number,
+  includeSentinel: boolean,
+  options: MappedAchievementRequestOptions = {}
+): Promise<MappedAchievementData> {
+  const catalog = await requestPublicAchievementCatalog(appId);
+  let sentinelGame: SentinelGame | undefined;
+
+  if (includeSentinel) {
+    try {
+      const games = await requestSentinelGames(options.refreshSentinel === true);
+      sentinelGame = games.find((candidate) => candidate.AppID === String(appId));
+    } catch {
+      sentinelGame = undefined;
+    }
+  }
+
+  return createMappedAchievementData(appId, catalog, sentinelGame);
+}

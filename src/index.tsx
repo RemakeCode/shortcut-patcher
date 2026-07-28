@@ -1,28 +1,56 @@
 import { BsController } from 'react-icons/bs';
-import { definePlugin } from '@decky/ui';
+import { definePlugin } from '@decky/api';
+import { Marquee } from '@decky/ui';
 import MainPage from '@/main';
-import { installSteamTabsContentPatch } from '@/tabs/tabs-content-patch';
+import {
+  getBackendStateSnapshot,
+  hydrateBackendState,
+  subscribeBackendState
+} from '@/shared/backend-state/state-service';
+import { installShortcutCustomArtworkPatch } from '@/shared/shortcut-custom-artwork';
+import { installAppDetailsPatch } from '@/tabs/app-details-patch';
+import { installActivityPatch } from '@/tabs/activity-tab/activity-patch';
+import { installAchievementRoutePatch } from '@/tabs/your-stuff-tab/achievement-route-patch';
+import { clearNativeAchievementData } from '@/tabs/your-stuff-tab/achievement-store-patch';
 
 const LOG_PREFIX = '[Game Shortcut Patcher]';
 
 export default definePlugin(() => {
   console.log(`${LOG_PREFIX} plugin loaded`);
 
-  // This patches Steam's Tabs component instead of using routerHook.addPatch because
-  // we need to replace only a tab's content field, not the whole App Details route.
-  const uninstallSteamTabsContentPatch = installSteamTabsContentPatch();
+  let uninstallMappingPatches: (() => void) | undefined;
+  let dismounted = false;
+
+  const installMappingPatchesWhenReady = () => {
+    if (dismounted || uninstallMappingPatches || getBackendStateSnapshot().status !== 'ready') return;
+
+    // These patches synchronously read the hydrated mapping registry. The shortcut's
+    // page-level route and launch identity remain unchanged.
+    const cleanup = [
+      installAppDetailsPatch(),
+      installShortcutCustomArtworkPatch(),
+      installAchievementRoutePatch(),
+      installActivityPatch()
+    ];
+    uninstallMappingPatches = () => cleanup.reverse().forEach((uninstall) => uninstall());
+  };
+
+  const unsubscribeBackendState = subscribeBackendState(installMappingPatchesWhenReady);
+  void hydrateBackendState().catch((error: unknown) => {
+    console.error(`${LOG_PREFIX} backend hydration failed`, error);
+  });
+  installMappingPatchesWhenReady();
 
   return {
     name: 'Game Shortcut Patcher',
-    titleView: (
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-        <span>Game Shortcut Patcher</span>
-      </div>
-    ),
+    titleView: <Marquee>Game Shortcut Patcher</Marquee>,
     content: <MainPage />,
     icon: <BsController />,
     async onDismount() {
-      uninstallSteamTabsContentPatch();
+      dismounted = true;
+      unsubscribeBackendState();
+      uninstallMappingPatches?.();
+      clearNativeAchievementData();
       console.log(`${LOG_PREFIX} unmounting`);
     }
   };

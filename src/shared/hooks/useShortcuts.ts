@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { EAppType } from '@decky/ui/dist/globals/steam-client/App';
+import { STEAM_APP_TYPE_SHORTCUT } from '@/shared/utils/utils';
 
 export interface ShortcutApp {
   appid: string;
@@ -18,7 +18,7 @@ export const useShortcuts = (): ShortcutApp[] => {
 
     const result: ShortcutApp[] = [];
     for (const app of allApps) {
-      if (app.app_type === EAppType.Shortcut) {
+      if (app.app_type === STEAM_APP_TYPE_SHORTCUT) {
         result.push({
           appid: String(app.appid),
           display_name: typeof app.display_name === 'string' ? (app.display_name as string) : `App ${app.appid}`

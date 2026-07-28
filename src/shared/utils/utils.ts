@@ -1,48 +1,26 @@
-import { findClassModule, joinClassNames } from '@decky/ui';
+import type { SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
 
-function findClassModuleByKey(key: string): Record<string, string> | undefined {
-  return findClassModule((m: Record<string, unknown>) => m[key] !== undefined) as Record<string, string> | undefined;
+const MAX_STEAM_APP_ID = 0xffffffff;
+
+/** Runtime-free values from Steam's EAppType enum. */
+export const STEAM_APP_TYPE_GAME = 1 satisfies SteamAppOverview['app_type'];
+export const STEAM_APP_TYPE_SHORTCUT = 1_073_741_824 satisfies SteamAppOverview['app_type'];
+
+/** Parses a persisted decimal Steam app ID and rejects invalid or out-of-range values. */
+export function parseSteamAppId(value?: string): number | null {
+  if (!value || !/^\d+$/.test(value)) return null;
+
+  const appId = Number(value);
+  return Number.isSafeInteger(appId) && appId > 0 && appId <= MAX_STEAM_APP_ID ? appId : null;
 }
 
-const communityClasses = findClassModuleByKey('CommunityContentContainer') ?? {};
-const sectionClasses = findClassModuleByKey('AppDetailsSection') ?? {};
-const seekClasses = findClassModuleByKey('SeekTarget') ?? {};
-const focusClasses = findClassModuleByKey('FocusRingRoot') ?? {};
-const resetClasses = findClassModuleByKey('Reset') ?? {};
-const headerClasses = findClassModuleByKey('HeaderStyles') ?? {};
-const avatarClasses = findClassModuleByKey('avatar') ?? {};
-
-import type { CardVariant } from '@/shared/types';
-
-const TYPE_LABELS: Record<number, string> = {
-  4: 'Video',
-  3: 'Artwork',
-  9: 'Community Guide',
-  5: 'Screenshot'
-};
-
-function getCardVariant(type: number, imageWidth?: number, imageHeight?: number): CardVariant {
-  if (type === 9) return 'guide';
-  if (type === 4) return 'video';
-  if (type === 3 && (!imageWidth || !imageHeight || imageHeight > imageWidth * 1.15)) return 'tall-artwork';
-  if (imageHeight && imageWidth && imageHeight > imageWidth * 1.15) return 'tall-artwork';
-  return 'standard';
+/** Normalizes an unknown numeric value while retaining a caller-provided fallback. */
+export function getNumber(value: unknown, fallback = 0): number {
+  const number = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
+  return Number.isFinite(number) ? number : fallback;
 }
 
-function cls(...classes: Array<string | false | null | undefined>): string {
-  return joinClassNames(...classes.filter((c): c is string => Boolean(c)));
+/** Returns source text only for callable values used in Steam webpack discovery. */
+export function getFunctionSource(value: unknown): string {
+  return typeof value === 'function' ? Function.prototype.toString.call(value) : '';
 }
-
-export {
-  cls,
-  findClassModuleByKey,
-  communityClasses,
-  sectionClasses,
-  seekClasses,
-  focusClasses,
-  resetClasses,
-  headerClasses,
-  avatarClasses,
-  TYPE_LABELS,
-  getCardVariant
-};

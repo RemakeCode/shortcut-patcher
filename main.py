@@ -1,24 +1,57 @@
-import os
 
-# The decky plugin module is located at decky-loader/plugin
-# For easy intellisense checkout the decky-loader code repo
-# and add the `decky-loader/plugin/imports` path to `python.analysis.extraPaths` in `.vscode/settings.json`
-import decky
 import asyncio
+import os
+import signal
+from pathlib import Path
+
+import decky
+
+BACKEND_SHUTDOWN_TIMEOUT_SECONDS = 5
+BACKEND_FORCE_SHUTDOWN_TIMEOUT_SECONDS = 3
+BACKEND_BINARY_NAME = "gsp-backend"
+
 
 class Plugin:
+    def __init__(self):
+        self.process = None
+
     async def _main(self):
-        decky.logger.info("Hello World!")
+        binary_path = Path(decky.DECKY_PLUGIN_DIR) / "bin" / BACKEND_BINARY_NAME
+        if not binary_path.is_file():
+            raise RuntimeError(f"Go backend is missing: {binary_path}")
 
-    # Function called first during the unload process, utilize this to handle your plugin being stopped, but not
-    # completely removed
+        decky.logger.info("Starting Go backend: %s", binary_path)
+        try:
+            self.process = await asyncio.create_subprocess_exec(
+                os.fspath(binary_path),
+                start_new_session=True,
+            )
+        except OSError as error:
+            decky.logger.error("Failed to start Go backend: %s", error)
+            raise RuntimeError(f"Failed to start Go backend: {error}") from error
+
+    async def _stop(self):
+        process = self.process
+        self.process = None
+        if process is None or process.returncode is not None:
+            return
+
+        decky.logger.info("Stopping Go backend")
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                await asyncio.wait_for(process.wait(), timeout=BACKEND_SHUTDOWN_TIMEOUT_SECONDS)
+            except asyncio.TimeoutError:
+                decky.logger.warning("Go backend did not stop gracefully; sending SIGKILL")
+                os.killpg(process.pid, signal.SIGKILL)
+                await asyncio.wait_for(process.wait(), timeout=BACKEND_FORCE_SHUTDOWN_TIMEOUT_SECONDS)
+        except ProcessLookupError:
+            pass
+        except Exception as error:
+            decky.logger.error("Failed to stop Go backend: %s", error)
+
     async def _unload(self):
-        decky.logger.info("Goodnight World!")
-        pass
+        await self._stop()
 
-    # Function called after `_unload` during uninstall, utilize this to clean up processes and other remnants of your
-    # plugin that may remain on the system
     async def _uninstall(self):
-        decky.logger.info("Goodbye World!")
-        pass
-
+        await self._stop()
