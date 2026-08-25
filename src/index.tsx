@@ -8,6 +8,7 @@ import {
   subscribeBackendState
 } from '@/shared/backend-state/state-service';
 import { installShortcutCustomArtworkPatch } from '@/shared/shortcut-custom-artwork';
+import { installShortcutPlaytime } from '@/shared/shortcut-playtime';
 import { installAppDetailsPatch } from '@/tabs/app-details-patch';
 import { installActivityPatch } from '@/tabs/activity-tab/activity-patch';
 import { installAchievementRoutePatch } from '@/tabs/your-stuff-tab/achievement-route-patch';
@@ -27,6 +28,7 @@ export default definePlugin(() => {
     // These patches synchronously read the hydrated mapping registry. The shortcut's
     // page-level route and launch identity remain unchanged.
     const cleanup = [
+      installShortcutPlaytime(),
       installAppDetailsPatch(),
       installShortcutCustomArtworkPatch(),
       installAchievementRoutePatch(),

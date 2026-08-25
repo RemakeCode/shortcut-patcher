@@ -1,10 +1,11 @@
 /** Patches Steam's native App Details tabs with mapped shortcut data. */
 import type { ComponentType, Context, ReactNode } from 'react';
-import { cloneElement, isValidElement, useContext, useEffect, useMemo, useState } from 'react';
+import { cloneElement, isValidElement, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { findModuleByExport, ReactRouter } from '@decky/ui';
 import type { AppDetails, SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
 import { useSettings } from '@/shared/hooks/useSettings';
 import { useShortcutMappings } from '@/shared/hooks/useShortcutMappings';
+import { getShortcutPlaytimeSnapshot, subscribeShortcutPlaytime } from '@/shared/shortcut-playtime';
 import { type MappedAchievementData, requestMappedAchievementData } from '@/shared/utils/mapped-achievements';
 import { requestMappedAppDetails } from '@/shared/utils/mapped-app-details';
 import {
@@ -199,6 +200,9 @@ const MappedAppDetailsTabs = ({ OriginalType, shortcutAppId, tabsProps }: Mapped
   const mappedAppId = parseSteamAppId(storedAppId);
   const numericShortcutAppId = Number(shortcutAppId);
   const sourceOverview = window.appStore.GetAppOverviewByAppID(numericShortcutAppId);
+  const shortcutPlaytime = useSyncExternalStore(subscribeShortcutPlaytime, () =>
+    getShortcutPlaytimeSnapshot(numericShortcutAppId)
+  );
   const [mappedState, setMappedState] = useState<MappedState | null>(null);
   const [achievementState, setAchievementState] = useState<AchievementState | null>(null);
   const [activeRegistrationKey, setActiveRegistrationKey] = useState<string | null>(null);
@@ -307,7 +311,7 @@ const MappedAppDetailsTabs = ({ OriginalType, shortcutAppId, tabsProps }: Mapped
       : undefined;
   const expectedRegistrationKey =
     mappedState?.status === 'ready' && mappedState.details && sourceOverview
-      ? `${numericShortcutAppId}:${mappedState.appId}:${achievementData ? `${achievementState?.includeSentinel}:${achievementData.sentinelMatched}:${achievementData.snapshotKey}` : 'no-achievement-data'}`
+      ? `${numericShortcutAppId}:${mappedState.appId}:${shortcutPlaytime ? `${shortcutPlaytime.minutesForever}:${shortcutPlaytime.minutesLastTwoWeeks}` : 'native-playtime'}:${achievementData ? `${achievementState?.includeSentinel}:${achievementData.sentinelMatched}:${achievementData.snapshotKey}` : 'no-achievement-data'}`
       : null;
   const registrationIncludesSentinel =
     achievementState?.status === 'ready' && achievementState.includeSentinel && achievementData?.sentinelMatched;
@@ -323,9 +327,17 @@ const MappedAppDetailsTabs = ({ OriginalType, shortcutAppId, tabsProps }: Mapped
       if (hasPopulatedNativeAchievementData(mappedState.appId)) {
         clearNativeAchievementRouteData(mappedState.appId);
         clearNativeAchievementDataForApp(mappedState.appId);
+        if (shortcutPlaytime) {
+          const achievementRouteOverview = createMappedAppOverview(sourceOverview, mappedState.details, {
+            communityIconHash: mappedState.communityIconHash,
+            shortcutPlaytime
+          });
+          setNativeAchievementRouteOverview(mappedState.appId, achievementRouteOverview);
+        }
       } else if (achievementData) {
         const achievementRouteOverview = createMappedAppOverview(sourceOverview, mappedState.details, {
-          communityIconHash: mappedState.communityIconHash
+          communityIconHash: mappedState.communityIconHash,
+          shortcutPlaytime
         });
         setNativeAchievementRouteOverview(mappedState.appId, achievementRouteOverview);
         setNativeAchievementRouteData(mappedState.appId, achievementRouteOverview, achievementData.route);
@@ -361,6 +373,7 @@ const MappedAppDetailsTabs = ({ OriginalType, shortcutAppId, tabsProps }: Mapped
     mappedState,
     numericShortcutAppId,
     registrationIncludesSentinel,
+    shortcutPlaytime,
     sourceOverview
   ]);
 
@@ -383,10 +396,12 @@ const MappedAppDetailsTabs = ({ OriginalType, shortcutAppId, tabsProps }: Mapped
 
     const officialMappedOverview = createMappedAppOverview(sourceOverview, mappedState.details, {
       communityIconHash: mappedState.communityIconHash,
-      preserveShortcutArtwork: false
+      preserveShortcutArtwork: false,
+      shortcutPlaytime
     });
-    const shortcutArtworkOverview = createMappedAppOverview(sourceOverview, mappedState.details);
+    const shortcutArtworkOverview = createMappedAppOverview(sourceOverview, mappedState.details, { shortcutPlaytime });
     const gameInfoOverview = createMappedAppOverview(sourceOverview, mappedState.details, {
+      shortcutPlaytime,
       storeCategoryIds: mappedState.storeCategoryIds
     });
     return tabsProps.tabs.map((tab) => {
@@ -422,7 +437,15 @@ const MappedAppDetailsTabs = ({ OriginalType, shortcutAppId, tabsProps }: Mapped
           : {})
       };
     });
-  }, [activeRegistrationKey, mappedAppId, mappedState, numericShortcutAppId, sourceOverview, tabsProps.tabs]);
+  }, [
+    activeRegistrationKey,
+    mappedAppId,
+    mappedState,
+    numericShortcutAppId,
+    shortcutPlaytime,
+    sourceOverview,
+    tabsProps.tabs
+  ]);
 
   if (!mappedAppId || !sourceOverview || mappedState?.status === 'failed') {
     return <OriginalType {...tabsProps} />;

@@ -1,11 +1,13 @@
 /** Shared utility for mapped app overviews that never mutates Steam's global store or source shortcut. */
 import type { AppDetails, SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
 import { setShortcutArtworkSource, useOfficialArtworkSource } from '@/shared/shortcut-custom-artwork';
+import type { ShortcutPlaytimeSnapshot } from '@/shared/shortcut-playtime';
 import { STEAM_APP_TYPE_GAME } from '@/shared/utils/utils';
 
 interface MappedAppOverviewOptions {
   communityIconHash?: string;
   preserveShortcutArtwork?: boolean;
+  shortcutPlaytime?: ShortcutPlaytimeSnapshot;
   storeCategoryIds?: number[];
 }
 
@@ -66,7 +68,12 @@ export async function requestMappedStoreMetadata(appId: number): Promise<MappedS
 export function createMappedAppOverview<T extends SteamAppOverview>(
   sourceOverview: T,
   details: AppDetails,
-  { communityIconHash, preserveShortcutArtwork = true, storeCategoryIds }: MappedAppOverviewOptions = {}
+  {
+    communityIconHash,
+    preserveShortcutArtwork = true,
+    shortcutPlaytime,
+    storeCategoryIds
+  }: MappedAppOverviewOptions = {}
 ): T {
   const mappedOverview = Object.create(
     Object.getPrototypeOf(sourceOverview),
@@ -81,7 +88,8 @@ export function createMappedAppOverview<T extends SteamAppOverview>(
     canonicalAppType: STEAM_APP_TYPE_GAME,
     visible_in_game_list: false,
     subscribed_to: details.bIsSubscribedTo,
-    minutes_playtime_forever: details.nPlaytimeForever,
+    minutes_playtime_forever: shortcutPlaytime?.minutesForever ?? details.nPlaytimeForever,
+    ...(shortcutPlaytime ? { minutes_playtime_last_two_weeks: shortcutPlaytime.minutesLastTwoWeeks } : {}),
     rt_last_time_played: details.rtLastTimePlayed,
     rt_recent_activity_time: details.rtLastTimePlayed,
     ...(storeCategoryIds ? { m_setStoreCategories: new Set(storeCategoryIds) } : {}),

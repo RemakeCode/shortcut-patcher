@@ -8,5 +8,9 @@ export function useSettings() {
     return updateSettings({ showUnlockedAchievements });
   }, []);
 
-  return { ...state.settings, setShowUnlockedAchievements };
+  const setShowShortcutPlaytime = useCallback((showShortcutPlaytime: boolean) => {
+    return updateSettings({ showShortcutPlaytime });
+  }, []);
+
+  return { ...state.settings, setShowUnlockedAchievements, setShowShortcutPlaytime };
 }

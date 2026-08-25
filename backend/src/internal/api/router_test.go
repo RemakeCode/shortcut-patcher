@@ -52,6 +52,65 @@ func TestStateAndMutationResponseShapes(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("unexpected status %d: %s", recorder.Code, recorder.Body)
 	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if !response.Settings.ShowUnlockedAchievements || response.Settings.ShowShortcutPlaytime {
+		t.Fatalf("unexpected settings response: %#v", response.Settings)
+	}
+
+	recorder = request(t, router, http.MethodPatch, "/api/v1/settings", `{"showShortcutPlaytime":true}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("unexpected status %d: %s", recorder.Code, recorder.Body)
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if !response.Settings.ShowUnlockedAchievements || !response.Settings.ShowShortcutPlaytime {
+		t.Fatalf("independent update did not preserve settings: %#v", response.Settings)
+	}
+
+	recorder = request(
+		t,
+		router,
+		http.MethodPatch,
+		"/api/v1/settings",
+		`{"showUnlockedAchievements":false,"showShortcutPlaytime":false}`,
+	)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("unexpected status %d: %s", recorder.Code, recorder.Body)
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Settings.ShowUnlockedAchievements || response.Settings.ShowShortcutPlaytime {
+		t.Fatalf("combined update was not applied: %#v", response.Settings)
+	}
+}
+
+func TestInvalidSettingsRequestsDoNotMutateState(t *testing.T) {
+	router := testRouter(t)
+	for _, body := range []string{
+		`{}`,
+		`{"unknown":true}`,
+		`{"showShortcutPlaytime":"yes"}`,
+		`{"showUnlockedAchievements":true,"unknown":false}`,
+		`{broken`,
+	} {
+		recorder := request(t, router, http.MethodPatch, "/api/v1/settings", body)
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for %s, got %d: %s", body, recorder.Code, recorder.Body)
+		}
+	}
+
+	recorder := request(t, router, http.MethodGet, "/api/v1/state", "")
+	var response storage.Document
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Settings.ShowUnlockedAchievements || response.Settings.ShowShortcutPlaytime {
+		t.Fatalf("invalid settings request mutated state: %#v", response.Settings)
+	}
 }
 
 func TestInvalidRequestsDoNotMutateState(t *testing.T) {

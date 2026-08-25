@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gsp/backend/internal/mappings"
+	"gsp/backend/internal/settings"
 )
 
 func TestOpenMissingFileReturnsDefaults(t *testing.T) {
@@ -16,8 +17,26 @@ func TestOpenMissingFileReturnsDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := store.Snapshot(); got.Version != CurrentVersion || len(got.Mappings) != 0 {
+	if got := store.Snapshot(); got.Version != CurrentVersion || len(got.Mappings) != 0 ||
+		got.Settings.ShowUnlockedAchievements || got.Settings.ShowShortcutPlaytime {
 		t.Fatalf("unexpected defaults: %#v", got)
+	}
+}
+
+func TestOpenLegacyStateDefaultsShortcutPlaytimeToFalse(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	legacy := `{"version":1,"mappings":[],"settings":{"showUnlockedAchievements":true}}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := store.Snapshot()
+	if !got.Settings.ShowUnlockedAchievements || got.Settings.ShowShortcutPlaytime {
+		t.Fatalf("unexpected migrated settings: %#v", got.Settings)
 	}
 }
 
@@ -40,7 +59,12 @@ func TestMutationsPersistAndReload(t *testing.T) {
 	if _, err := store.UpsertMapping("2900811662", "3489700"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.UpdateSettings(true); err != nil {
+	showUnlockedAchievements := true
+	showShortcutPlaytime := true
+	if _, err := store.UpdateSettings(settings.Update{
+		ShowUnlockedAchievements: &showUnlockedAchievements,
+		ShowShortcutPlaytime:     &showShortcutPlaytime,
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -49,8 +73,30 @@ func TestMutationsPersistAndReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := reloaded.Snapshot()
-	if len(got.Mappings) != 1 || got.Mappings[0].SteamAppID != "3489700" || !got.Settings.ShowUnlockedAchievements {
+	if len(got.Mappings) != 1 || got.Mappings[0].SteamAppID != "3489700" ||
+		!got.Settings.ShowUnlockedAchievements || !got.Settings.ShowShortcutPlaytime {
 		t.Fatalf("unexpected reloaded state: %#v", got)
+	}
+}
+
+func TestUpdateSettingsAppliesIndependentPartialUpdates(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	showUnlockedAchievements := true
+	if _, err := store.UpdateSettings(settings.Update{ShowUnlockedAchievements: &showUnlockedAchievements}); err != nil {
+		t.Fatal(err)
+	}
+	showShortcutPlaytime := true
+	if _, err := store.UpdateSettings(settings.Update{ShowShortcutPlaytime: &showShortcutPlaytime}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := store.Snapshot()
+	if !got.Settings.ShowUnlockedAchievements || !got.Settings.ShowShortcutPlaytime {
+		t.Fatalf("partial updates did not preserve settings: %#v", got.Settings)
 	}
 }
 
@@ -65,6 +111,21 @@ func TestPersistenceFailureDoesNotMutateMemory(t *testing.T) {
 	}
 	if got := store.Snapshot(); len(got.Mappings) != 0 {
 		t.Fatalf("failed mutation changed memory: %#v", got)
+	}
+}
+
+func TestSettingsPersistenceFailureDoesNotMutateMemory(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.rename = func(string, string) error { return errors.New("rename failed") }
+	showShortcutPlaytime := true
+	if _, err := store.UpdateSettings(settings.Update{ShowShortcutPlaytime: &showShortcutPlaytime}); err == nil {
+		t.Fatal("expected persistence failure")
+	}
+	if got := store.Snapshot(); got.Settings.ShowShortcutPlaytime {
+		t.Fatalf("failed settings mutation changed memory: %#v", got.Settings)
 	}
 }
 

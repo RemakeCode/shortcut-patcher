@@ -63,7 +63,8 @@ function consumePendingAppId() {
 const ShortcutMappingPanel: FC = () => {
   const shortcuts = useShortcuts();
   const { mappings, setMapping, removeMapping } = useShortcutMappings();
-  const { showUnlockedAchievements, setShowUnlockedAchievements } = useSettings();
+  const { showUnlockedAchievements, showShortcutPlaytime, setShowUnlockedAchievements, setShowShortcutPlaytime } =
+    useSettings();
   const [selectedAppId, setSelectedAppId] = useState<string | null>(consumePendingAppId);
 
   const dropdownOptions: Array<SingleDropdownOption> = shortcuts.map((s) => ({
@@ -152,18 +153,32 @@ const ShortcutMappingPanel: FC = () => {
         </>
       )}
       {!mappingFlowActive && (
-        <PanelSectionRow>
-          <ToggleField
-            label='Show Unlocked Achievements from Sentinel'
-            description='Show Sentinel achievement unlocks and progress in Steam.'
-            checked={showUnlockedAchievements}
-            onChange={(value) => {
-              void setShowUnlockedAchievements(value).catch((error: unknown) =>
-                console.error('[Game Shortcut Patcher] failed to update settings', error)
-              );
-            }}
-          />
-        </PanelSectionRow>
+        <>
+          <PanelSectionRow>
+            <ToggleField
+              label='Show Unlocked Achievements from Sentinel'
+              description='Show Sentinel achievement unlocks and progress in Steam.'
+              checked={showUnlockedAchievements}
+              onChange={(value) => {
+                void setShowUnlockedAchievements(value).catch((error: unknown) =>
+                  console.error('[Game Shortcut Patcher] failed to update settings', error)
+                );
+              }}
+            />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ToggleField
+              label='Show Shortcut Playtime'
+              description='Show shortcut-owned playtime in Steam Home and achievements.'
+              checked={showShortcutPlaytime}
+              onChange={(value) => {
+                void setShowShortcutPlaytime(value).catch((error: unknown) =>
+                  console.error('[Game Shortcut Patcher] failed to update settings', error)
+                );
+              }}
+            />
+          </PanelSectionRow>
+        </>
       )}
     </PanelSection>
   );

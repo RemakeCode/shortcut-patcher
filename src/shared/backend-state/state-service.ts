@@ -12,6 +12,7 @@ export interface ShortcutMapping {
 
 export interface Settings {
   showUnlockedAchievements: boolean;
+  showShortcutPlaytime: boolean;
 }
 
 export interface DurableState {
@@ -31,7 +32,7 @@ export interface BackendStateSnapshot {
 const defaultState: DurableState = {
   version: 1,
   mappings: [],
-  settings: { showUnlockedAchievements: false }
+  settings: { showUnlockedAchievements: false, showShortcutPlaytime: false }
 };
 
 let snapshot: BackendStateSnapshot = { status: 'idle', state: defaultState };
@@ -129,7 +130,8 @@ function validateDurableState(value: unknown): DurableState {
     !state.mappings.every(
       (mapping) => mapping && isValidAppId(mapping.shortcutAppId) && isValidAppId(mapping.steamAppId)
     ) ||
-    typeof state.settings.showUnlockedAchievements !== 'boolean'
+    typeof state.settings.showUnlockedAchievements !== 'boolean' ||
+    typeof state.settings.showShortcutPlaytime !== 'boolean'
   ) {
     throw new Error('Backend returned invalid mapping or settings data');
   }
