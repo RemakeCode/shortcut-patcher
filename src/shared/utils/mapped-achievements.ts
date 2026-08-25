@@ -159,6 +159,12 @@ function createNativeAchievement(
   };
 }
 
+function compareVisibleUnlockedAchievements(left: AppAchievement, right: AppAchievement): number {
+  const leftTime = left.rtUnlocked > 0 ? left.rtUnlocked : 0;
+  const rightTime = right.rtUnlocked > 0 ? right.rtUnlocked : 0;
+  return rightTime - leftTime;
+}
+
 function createMappedAchievementData(
   appId: number,
   catalog: PublicAchievement[],
@@ -172,7 +178,7 @@ function createMappedAchievementData(
 
   return {
     details: {
-      vecHighlight: unlocked.filter((achievement) => !achievement.bHidden),
+      vecHighlight: unlocked.filter((achievement) => !achievement.bHidden).sort(compareVisibleUnlockedAchievements),
       vecUnachieved: achievements.filter((achievement) => !achievement.bAchieved && !achievement.bHidden),
       vecAchievedHidden: unlocked.filter((achievement) => achievement.bHidden),
       nTotal: achievements.length,
