@@ -117,9 +117,14 @@ func (store *Store) RemoveMapping(shortcutAppID string) (Document, error) {
 	})
 }
 
-func (store *Store) UpdateSettings(showUnlockedAchievements bool) (Document, error) {
+func (store *Store) UpdateSettings(update settings.Update) (Document, error) {
 	return store.mutate(func(next *Document) {
-		next.Settings.ShowUnlockedAchievements = showUnlockedAchievements
+		if update.ShowUnlockedAchievements != nil {
+			next.Settings.ShowUnlockedAchievements = *update.ShowUnlockedAchievements
+		}
+		if update.ShowShortcutPlaytime != nil {
+			next.Settings.ShowShortcutPlaytime = *update.ShowShortcutPlaytime
+		}
 	})
 }
 

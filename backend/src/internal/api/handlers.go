@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"gsp/backend/internal/mappings"
+	"gsp/backend/internal/settings"
 )
 
 type mappingRequest struct {
@@ -18,6 +19,7 @@ type mappingRequest struct {
 
 type settingsRequest struct {
 	ShowUnlockedAchievements *bool `json:"showUnlockedAchievements"`
+	ShowShortcutPlaytime     *bool `json:"showShortcutPlaytime"`
 }
 
 type errorResponse struct {
@@ -100,10 +102,13 @@ func (server *Server) patchSettings(response http.ResponseWriter, request *http.
 	if err := decodeJSON(response, request, &body); err != nil {
 		return AppError{Status: http.StatusBadRequest, Message: err.Error()}
 	}
-	if body.ShowUnlockedAchievements == nil {
-		return AppError{Status: http.StatusBadRequest, Message: "showUnlockedAchievements is required"}
+	if body.ShowUnlockedAchievements == nil && body.ShowShortcutPlaytime == nil {
+		return AppError{Status: http.StatusBadRequest, Message: "at least one setting is required"}
 	}
-	next, err := server.store.UpdateSettings(*body.ShowUnlockedAchievements)
+	next, err := server.store.UpdateSettings(settings.Update{
+		ShowUnlockedAchievements: body.ShowUnlockedAchievements,
+		ShowShortcutPlaytime:     body.ShowShortcutPlaytime,
+	})
 	if err != nil {
 		return fmt.Errorf("update settings: %w", err)
 	}
