@@ -4,6 +4,7 @@
   "description": "none",
   "type": "module",
   "scripts": {
+    "prepare:decky-manifest": "node scripts/prepare-decky-manifest.cjs",
     "build": "rollup -c",
     "dev": "rollup -c -w",
     "release": "semantic-release",
