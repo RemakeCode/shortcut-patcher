@@ -82,6 +82,7 @@ tasks:
       - cp plugin.json package.json main.py "{{.PACKAGE_ROOT}}/"
       - cp backend/bin/gsp-backend "{{.PACKAGE_ROOT}}/bin/"
       - cp -R dist/. "{{.PACKAGE_ROOT}}/dist/"
+      - npm run prepare:decky-manifest
 
   package:artifact:
     internal: true
@@ -104,6 +105,11 @@ tasks:
       - task: package:sync
       - 'sudo -n rsync -a --delete "{{.ROOT_DIR}}/{{.PACKAGE_ROOT}}/" "{{.DECKY_PLUGIN_DIR}}/{{.PLUGIN_SLUG}}/"'
 
+  deploy:dev:
+    desc: Synchronize a debug-enabled development package into Decky
+    cmds:
+      - GSP_DECKY_DEBUG=1 task deploy
+
   clean:
     desc: Remove all generated build and package files
     cmds:
@@ -125,7 +131,7 @@ tasks:
         msg: sudo is required to deploy the plugin
     cmds:
       - task --parallel frontend backend
-      - task: deploy
+      - GSP_DECKY_DEBUG=1 task deploy
       - task --parallel dev:frontend dev:backend
 
   dev:frontend:
@@ -161,7 +167,7 @@ tasks:
         msg: flock is required to serialize parallel deployments
     cmds:
       - mkdir -p .task
-      - flock .task/gsp-deploy.lock task deploy
+      - GSP_DECKY_DEBUG=1 flock .task/gsp-deploy.lock task deploy
 
   frontend:
     desc: Build the Decky frontend
