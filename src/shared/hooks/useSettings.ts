@@ -12,5 +12,9 @@ export function useSettings() {
     return updateSettings({ showShortcutPlaytime });
   }, []);
 
-  return { ...state.settings, setShowUnlockedAchievements, setShowShortcutPlaytime };
+  const setUseBigPictureYouTubeFallback = useCallback((useBigPictureYouTubeFallback: boolean) => {
+    return updateSettings({ useBigPictureYouTubeFallback });
+  }, []);
+
+  return { ...state.settings, setShowUnlockedAchievements, setShowShortcutPlaytime, setUseBigPictureYouTubeFallback };
 }

@@ -55,7 +55,7 @@ func TestStateAndMutationResponseShapes(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if !response.Settings.ShowUnlockedAchievements || response.Settings.ShowShortcutPlaytime {
+	if !response.Settings.ShowUnlockedAchievements || response.Settings.ShowShortcutPlaytime || response.Settings.UseBigPictureYouTubeFallback {
 		t.Fatalf("unexpected settings response: %#v", response.Settings)
 	}
 
@@ -66,7 +66,7 @@ func TestStateAndMutationResponseShapes(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if !response.Settings.ShowUnlockedAchievements || !response.Settings.ShowShortcutPlaytime {
+	if !response.Settings.ShowUnlockedAchievements || !response.Settings.ShowShortcutPlaytime || response.Settings.UseBigPictureYouTubeFallback {
 		t.Fatalf("independent update did not preserve settings: %#v", response.Settings)
 	}
 
@@ -75,7 +75,7 @@ func TestStateAndMutationResponseShapes(t *testing.T) {
 		router,
 		http.MethodPatch,
 		"/api/v1/settings",
-		`{"showUnlockedAchievements":false,"showShortcutPlaytime":false}`,
+		`{"showUnlockedAchievements":false,"showShortcutPlaytime":false,"useBigPictureYouTubeFallback":true}`,
 	)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("unexpected status %d: %s", recorder.Code, recorder.Body)
@@ -83,7 +83,7 @@ func TestStateAndMutationResponseShapes(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if response.Settings.ShowUnlockedAchievements || response.Settings.ShowShortcutPlaytime {
+	if response.Settings.ShowUnlockedAchievements || response.Settings.ShowShortcutPlaytime || !response.Settings.UseBigPictureYouTubeFallback {
 		t.Fatalf("combined update was not applied: %#v", response.Settings)
 	}
 }
@@ -108,7 +108,7 @@ func TestInvalidSettingsRequestsDoNotMutateState(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if response.Settings.ShowUnlockedAchievements || response.Settings.ShowShortcutPlaytime {
+	if response.Settings.ShowUnlockedAchievements || response.Settings.ShowShortcutPlaytime || response.Settings.UseBigPictureYouTubeFallback {
 		t.Fatalf("invalid settings request mutated state: %#v", response.Settings)
 	}
 }

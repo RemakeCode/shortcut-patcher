@@ -35,6 +35,7 @@ let videoPatchUseCount = 0;
 let patchedVideoPrototype: NativeCommunityVideoPrototype | undefined;
 let originalPlayVideoDescriptor: PropertyDescriptor | undefined;
 let shortcutPlayVideoGetter: (() => NativeCommunityVideoMethod) | undefined;
+const eligibleAppUseCounts = new Map<number, number>();
 
 interface YouTubePlayerModalProps {
   videoId: string;
@@ -54,16 +55,10 @@ function warnResolutionFailure(message: string): void {
   console.warn(`${LOG_PREFIX} ${message}`);
 }
 
-function isCurrentRouteShortcut(): boolean {
+function isCurrentRouteEligible(): boolean {
   const appId = window.location.pathname.match(/\/library\/app\/(\d+)/)?.[1];
   if (!appId) return false;
-
-  try {
-    const overview = window.appStore.GetAppOverviewByAppID(Number(appId)) as { BIsShortcut?: () => boolean } | null;
-    return overview?.BIsShortcut?.() ?? false;
-  } catch {
-    return false;
-  }
+  return eligibleAppUseCounts.has(Number(appId));
 }
 
 function YouTubePlayerModal({ videoId, closeModal }: YouTubePlayerModalProps) {
@@ -147,11 +142,11 @@ function resolveNativeCommunityVideoComponent(): NativeCommunityVideoConstructor
 }
 
 /**
- * Replaces the native embedded-player action only while mapped shortcut tabs are
- * mounted. The original descriptor is restored after the final shortcut user
- * unmounts, leaving ordinary Steam app Community tabs unchanged.
+ * Replaces the native embedded-player action only while an eligible App Details
+ * page is mounted. The original descriptor is restored after the final host
+ * unmounts, leaving every other Steam Community view unchanged.
  */
-export function installCommunityVideoPatch(): () => void {
+export function installCommunityVideoPatch(appId: number): () => void {
   const videoComponent = resolveNativeCommunityVideoComponent();
   if (!videoComponent) return () => undefined;
 
@@ -175,7 +170,7 @@ export function installCommunityVideoPatch(): () => void {
     };
 
     const patchedPlayVideo: NativeCommunityVideoMethod = function (...args) {
-      if (!this || !isCurrentRouteShortcut()) return callOriginalPlayVideo(this, args);
+      if (!this || !isCurrentRouteEligible()) return callOriginalPlayVideo(this, args);
 
       const videoId = this.props?.strVideoID;
       const normalizedVideoId = typeof videoId === 'string' ? videoId.trim() : '';
@@ -205,12 +200,16 @@ export function installCommunityVideoPatch(): () => void {
     originalPlayVideoDescriptor = playVideoDescriptor;
   }
 
+  eligibleAppUseCounts.set(appId, (eligibleAppUseCounts.get(appId) ?? 0) + 1);
   videoPatchUseCount += 1;
   let isInstalled = true;
 
   return () => {
     if (!isInstalled) return;
     isInstalled = false;
+    const remainingAppUses = (eligibleAppUseCounts.get(appId) ?? 1) - 1;
+    if (remainingAppUses > 0) eligibleAppUseCounts.set(appId, remainingAppUses);
+    else eligibleAppUseCounts.delete(appId);
     videoPatchUseCount = Math.max(0, videoPatchUseCount - 1);
 
     if (

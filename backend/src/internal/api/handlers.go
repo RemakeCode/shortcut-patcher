@@ -18,8 +18,9 @@ type mappingRequest struct {
 }
 
 type settingsRequest struct {
-	ShowUnlockedAchievements *bool `json:"showUnlockedAchievements"`
-	ShowShortcutPlaytime     *bool `json:"showShortcutPlaytime"`
+	ShowUnlockedAchievements     *bool `json:"showUnlockedAchievements"`
+	ShowShortcutPlaytime         *bool `json:"showShortcutPlaytime"`
+	UseBigPictureYouTubeFallback *bool `json:"useBigPictureYouTubeFallback"`
 }
 
 type errorResponse struct {
@@ -102,12 +103,13 @@ func (server *Server) patchSettings(response http.ResponseWriter, request *http.
 	if err := decodeJSON(response, request, &body); err != nil {
 		return AppError{Status: http.StatusBadRequest, Message: err.Error()}
 	}
-	if body.ShowUnlockedAchievements == nil && body.ShowShortcutPlaytime == nil {
+	if body.ShowUnlockedAchievements == nil && body.ShowShortcutPlaytime == nil && body.UseBigPictureYouTubeFallback == nil {
 		return AppError{Status: http.StatusBadRequest, Message: "at least one setting is required"}
 	}
 	next, err := server.store.UpdateSettings(settings.Update{
-		ShowUnlockedAchievements: body.ShowUnlockedAchievements,
-		ShowShortcutPlaytime:     body.ShowShortcutPlaytime,
+		ShowUnlockedAchievements:     body.ShowUnlockedAchievements,
+		ShowShortcutPlaytime:         body.ShowShortcutPlaytime,
+		UseBigPictureYouTubeFallback: body.UseBigPictureYouTubeFallback,
 	})
 	if err != nil {
 		return fmt.Errorf("update settings: %w", err)
