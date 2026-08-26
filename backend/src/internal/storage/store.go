@@ -125,6 +125,9 @@ func (store *Store) UpdateSettings(update settings.Update) (Document, error) {
 		if update.ShowShortcutPlaytime != nil {
 			next.Settings.ShowShortcutPlaytime = *update.ShowShortcutPlaytime
 		}
+		if update.UseBigPictureYouTubeFallback != nil {
+			next.Settings.UseBigPictureYouTubeFallback = *update.UseBigPictureYouTubeFallback
+		}
 	})
 }
 

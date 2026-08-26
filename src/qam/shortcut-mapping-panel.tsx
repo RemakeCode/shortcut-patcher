@@ -63,8 +63,14 @@ function consumePendingAppId() {
 const ShortcutMappingPanel: FC = () => {
   const shortcuts = useShortcuts();
   const { mappings, setMapping, removeMapping } = useShortcutMappings();
-  const { showUnlockedAchievements, showShortcutPlaytime, setShowUnlockedAchievements, setShowShortcutPlaytime } =
-    useSettings();
+  const {
+    showUnlockedAchievements,
+    showShortcutPlaytime,
+    useBigPictureYouTubeFallback,
+    setShowUnlockedAchievements,
+    setShowShortcutPlaytime,
+    setUseBigPictureYouTubeFallback
+  } = useSettings();
   const [selectedAppId, setSelectedAppId] = useState<string | null>(consumePendingAppId);
 
   const dropdownOptions: Array<SingleDropdownOption> = shortcuts.map((s) => ({
@@ -173,6 +179,18 @@ const ShortcutMappingPanel: FC = () => {
               checked={showShortcutPlaytime}
               onChange={(value) => {
                 void setShowShortcutPlaytime(value).catch((error: unknown) =>
+                  console.error('[Game Shortcut Patcher] failed to update settings', error)
+                );
+              }}
+            />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ToggleField
+              label='Use fallback YouTube player in Big Picture'
+              description='Use the plugin player when Community videos do not play in Big Picture.'
+              checked={useBigPictureYouTubeFallback}
+              onChange={(value) => {
+                void setUseBigPictureYouTubeFallback(value).catch((error: unknown) =>
                   console.error('[Game Shortcut Patcher] failed to update settings', error)
                 );
               }}

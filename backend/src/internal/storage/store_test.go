@@ -18,12 +18,12 @@ func TestOpenMissingFileReturnsDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := store.Snapshot(); got.Version != CurrentVersion || len(got.Mappings) != 0 ||
-		got.Settings.ShowUnlockedAchievements || got.Settings.ShowShortcutPlaytime {
+		got.Settings.ShowUnlockedAchievements || got.Settings.ShowShortcutPlaytime || got.Settings.UseBigPictureYouTubeFallback {
 		t.Fatalf("unexpected defaults: %#v", got)
 	}
 }
 
-func TestOpenLegacyStateDefaultsShortcutPlaytimeToFalse(t *testing.T) {
+func TestOpenLegacyStateDefaultsNewSettingsToFalse(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	legacy := `{"version":1,"mappings":[],"settings":{"showUnlockedAchievements":true}}`
 	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
@@ -35,7 +35,7 @@ func TestOpenLegacyStateDefaultsShortcutPlaytimeToFalse(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := store.Snapshot()
-	if !got.Settings.ShowUnlockedAchievements || got.Settings.ShowShortcutPlaytime {
+	if !got.Settings.ShowUnlockedAchievements || got.Settings.ShowShortcutPlaytime || got.Settings.UseBigPictureYouTubeFallback {
 		t.Fatalf("unexpected migrated settings: %#v", got.Settings)
 	}
 }
@@ -61,9 +61,11 @@ func TestMutationsPersistAndReload(t *testing.T) {
 	}
 	showUnlockedAchievements := true
 	showShortcutPlaytime := true
+	useBigPictureYouTubeFallback := true
 	if _, err := store.UpdateSettings(settings.Update{
-		ShowUnlockedAchievements: &showUnlockedAchievements,
-		ShowShortcutPlaytime:     &showShortcutPlaytime,
+		ShowUnlockedAchievements:     &showUnlockedAchievements,
+		ShowShortcutPlaytime:         &showShortcutPlaytime,
+		UseBigPictureYouTubeFallback: &useBigPictureYouTubeFallback,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +76,7 @@ func TestMutationsPersistAndReload(t *testing.T) {
 	}
 	got := reloaded.Snapshot()
 	if len(got.Mappings) != 1 || got.Mappings[0].SteamAppID != "3489700" ||
-		!got.Settings.ShowUnlockedAchievements || !got.Settings.ShowShortcutPlaytime {
+		!got.Settings.ShowUnlockedAchievements || !got.Settings.ShowShortcutPlaytime || !got.Settings.UseBigPictureYouTubeFallback {
 		t.Fatalf("unexpected reloaded state: %#v", got)
 	}
 }
@@ -93,9 +95,13 @@ func TestUpdateSettingsAppliesIndependentPartialUpdates(t *testing.T) {
 	if _, err := store.UpdateSettings(settings.Update{ShowShortcutPlaytime: &showShortcutPlaytime}); err != nil {
 		t.Fatal(err)
 	}
+	useBigPictureYouTubeFallback := true
+	if _, err := store.UpdateSettings(settings.Update{UseBigPictureYouTubeFallback: &useBigPictureYouTubeFallback}); err != nil {
+		t.Fatal(err)
+	}
 
 	got := store.Snapshot()
-	if !got.Settings.ShowUnlockedAchievements || !got.Settings.ShowShortcutPlaytime {
+	if !got.Settings.ShowUnlockedAchievements || !got.Settings.ShowShortcutPlaytime || !got.Settings.UseBigPictureYouTubeFallback {
 		t.Fatalf("partial updates did not preserve settings: %#v", got.Settings)
 	}
 }

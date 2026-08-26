@@ -151,6 +151,14 @@ function isShortcutApp(appId: string | null): boolean {
   return overview?.BIsShortcut?.() ?? false;
 }
 
+function isGameApp(appId: string | null): boolean {
+  if (!appId) return false;
+  const numericAppId = Number(appId);
+  if (!Number.isSafeInteger(numericAppId)) return false;
+  const overview = window.appStore.GetAppOverviewByAppID(numericAppId);
+  return typeof overview?.app_type === 'number' && (overview.app_type & 1) === 1;
+}
+
 function mapNativeTree(
   node: ReactNode,
   shortcutAppId: number,
@@ -379,7 +387,7 @@ const MappedAppDetailsTabs = ({ OriginalType, shortcutAppId, tabsProps }: Mapped
 
   useEffect(() => {
     if (!hasUsableActiveRegistration) return undefined;
-    return installCommunityVideoPatch();
+    return installCommunityVideoPatch(numericShortcutAppId);
   }, [hasUsableActiveRegistration]);
 
   const mappedTabs = useMemo(() => {
@@ -454,6 +462,15 @@ const MappedAppDetailsTabs = ({ OriginalType, shortcutAppId, tabsProps }: Mapped
   return <OriginalType {...tabsProps} tabs={mappedTabs} />;
 };
 
+interface GameVideoFallbackHostProps {
+  appId: string;
+}
+
+const GameVideoFallbackHost = ({ appId }: GameVideoFallbackHostProps): null => {
+  useEffect(() => installCommunityVideoPatch(Number(appId)), [appId]);
+  return null;
+};
+
 /** Installs the shortcut-scoped App Details patch and returns its cleanup. */
 export function installAppDetailsPatch(): () => void {
   const RouterContext = findRouterContext();
@@ -477,10 +494,22 @@ export function installAppDetailsPatch(): () => void {
       const routerValue = RouterContext ? useContext(RouterContext) : undefined;
       const pathname = routerValue?.location?.pathname ?? window.location?.pathname ?? '';
       const shortcutAppId = getAppIdFromPathname(pathname);
-      if (!shortcutAppId || !isShortcutApp(shortcutAppId) || !Array.isArray(props.tabs)) {
+      const { useBigPictureYouTubeFallback } = useSettings();
+      if (!shortcutAppId || !Array.isArray(props.tabs)) {
         return <OriginalType {...props} />;
       }
-      return <MappedAppDetailsTabs OriginalType={originalType} shortcutAppId={shortcutAppId} tabsProps={props} />;
+      if (isShortcutApp(shortcutAppId)) {
+        return <MappedAppDetailsTabs OriginalType={originalType} shortcutAppId={shortcutAppId} tabsProps={props} />;
+      }
+      if (useBigPictureYouTubeFallback && isGameApp(shortcutAppId)) {
+        return (
+          <>
+            <GameVideoFallbackHost appId={shortcutAppId} />
+            <OriginalType {...props} />
+          </>
+        );
+      }
+      return <OriginalType {...props} />;
     };
 
     PatchedTabs.displayName = 'GameShortcutPatcherAppDetailsPatch';
