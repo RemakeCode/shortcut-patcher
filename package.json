@@ -13,7 +13,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "none"
+    "url": "https://github.com/RemakeCode/decky-gsp"
   },
   "keywords": [
     "shortcuts",
@@ -23,11 +23,8 @@
     "steamos",
     "linux"
   ],
-  "author": "afkRightNow 258896796+afk-rightnow@users.noreply.github.com>",
+  "author": "afk-RightNow 258896796+afk-rightnow@users.noreply.github.com>",
   "license": "MIT",
-  "bugs": {
-    "url": "none"
-  },
   "devDependencies": {
     "@commitlint/cli": "^21.1.0",
     "@commitlint/config-conventional": "^21.1.0",
