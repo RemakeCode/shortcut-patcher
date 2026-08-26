@@ -70,6 +70,7 @@ export function installShortcutPlaytime(): () => void {
   let disposed = false;
   let notifyingSteam = false;
   let repairTimer: number | undefined;
+  let unregisterAppLifetimeNotifications: (() => void) | undefined;
 
   if (snapshots.size > 0) {
     snapshots.clear();
@@ -235,6 +236,11 @@ export function installShortcutPlaytime(): () => void {
     }
   };
 
+  const handleAppLifetimeNotification = ({ unAppID, bRunning }: { unAppID: number; bRunning: boolean }): void => {
+    if (bRunning || !Number.isSafeInteger(unAppID) || !isShortcut(getOverview(unAppID))) return;
+    refresh(unAppID);
+  };
+
   const originalSet = appMap.set;
   const originalDelete = appMap.delete;
   const patchedSet = function (this: AppMap, appId: number, overview: SteamAppOverview): unknown {
@@ -271,9 +277,17 @@ export function installShortcutPlaytime(): () => void {
   const unsubscribe = subscribeBackendState(syncSetting);
   syncSetting();
 
+  try {
+    const registration = SteamClient.GameSessions.RegisterForAppLifetimeNotifications(handleAppLifetimeNotification);
+    unregisterAppLifetimeNotifications = () => registration.unregister();
+  } catch (error) {
+    console.warn(`${LOG_PREFIX} app lifetime notifications are unavailable`, error);
+  }
+
   return () => {
     disposed = true;
     unsubscribe();
+    unregisterAppLifetimeNotifications?.();
     stop();
     if (appMap.set === patchedSet) appMap.set = originalSet;
     if (appMap.delete === patchedDelete) appMap.delete = originalDelete;
