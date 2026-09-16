@@ -113,7 +113,7 @@ const steamAppSearchFormStyles = `
 interface SteamAppSearchFormProps {
   shortcut: ShortcutApp;
   currentSteamAppId?: string;
-  onSave: (steamAppId: string) => Promise<void>;
+  onSave: (steamAppId: string, name: string) => Promise<void>;
   onCancel: () => void;
 }
 
@@ -189,7 +189,7 @@ export const SteamAppSearchForm: FC<SteamAppSearchFormProps> = ({ shortcut, curr
       setSaving(true);
       setSaveError(undefined);
       try {
-        await onSave(selectedResult.appId);
+        await onSave(selectedResult.appId, selectedResult.name);
       } catch (error: unknown) {
         setSaveError(error instanceof Error ? error.message : 'Could not save the mapping.');
         setSaving(false);

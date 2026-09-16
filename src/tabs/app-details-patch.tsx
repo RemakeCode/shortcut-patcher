@@ -161,7 +161,7 @@ function isGameApp(appId: string | null): boolean {
 
 function mapNativeTree(
   node: ReactNode,
-  shortcutAppId: number,
+  shortcutAppId: number | undefined,
   mappedDetails: AppDetails,
   mappedOverview: SteamAppOverview
 ): ReactNode {
@@ -182,7 +182,11 @@ function mapNativeTree(
     replacements.overview = mappedOverview;
     changed = true;
   }
-  if (Object.prototype.hasOwnProperty.call(props, 'appid') && Number(props.appid) === shortcutAppId) {
+  if (
+    shortcutAppId !== undefined &&
+    Object.prototype.hasOwnProperty.call(props, 'appid') &&
+    Number(props.appid) === shortcutAppId
+  ) {
     replacements.appid = mappedDetails.unAppID;
     changed = true;
   }
@@ -348,7 +352,9 @@ const MappedAppDetailsTabs = ({ OriginalType, shortcutAppId, tabsProps }: Mapped
           shortcutPlaytime
         });
         setNativeAchievementRouteOverview(mappedState.appId, achievementRouteOverview);
-        setNativeAchievementRouteData(mappedState.appId, achievementRouteOverview, achievementData.route);
+        setNativeAchievementRouteData(mappedState.appId, achievementRouteOverview, achievementData.route, {
+          sourceShortcutAppId: shortcutAppId
+        });
         setNativeAchievementData(mappedState.appId, achievementData.details, achievementData.route);
       }
     } catch (error) {

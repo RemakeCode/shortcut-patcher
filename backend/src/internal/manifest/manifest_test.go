@@ -7,71 +7,75 @@ import (
 	"testing"
 )
 
-func testManager(t *testing.T) (*Manager, string, string) {
+func testSteamApps(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, "steamapps"), 0o700); err != nil {
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	steamApps := filepath.Join(home, ".local", "share", "Steam", "steamapps")
+	if err := os.MkdirAll(steamApps, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	manager := NewManager(func() ([]Library, error) {
-		return []Library{{Root: root, SteamApps: filepath.Join(root, "steamapps")}}, nil
-	})
-	return manager, root, filepath.Join(root, "steamapps")
+	return steamApps
 }
 
-func TestCreateAndVerifyAcceptsSteamSharedDepots(t *testing.T) {
-	manager, root, steamApps := testManager(t)
-	location, err := manager.Prepare("292030")
-	if err != nil {
+func TestOwnershipMarkerIgnoresOtherManifestFields(t *testing.T) {
+	steamApps := testSteamApps(t)
+	path := filepath.Join(steamApps, "appmanifest_292030.acf")
+	if err := os.WriteFile(path, []byte(`"AppState" { "appid" "changed" "StateFlags" "999" "installdir" "__gsp_saved_292030" }`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if location.LibraryRoot != root || location.ManifestPath != filepath.Join(steamApps, "appmanifest_292030.acf") {
-		t.Fatalf("unexpected location: %#v", location)
-	}
-	if _, err := manager.Create(location, "292030"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(location.ManifestPath, []byte(`"AppState" { "appid" "292030" "StateFlags" "4" "SizeOnDisk" "0" "installdir" "__gsp_saved_292030" "InstalledDepots" {} "SharedDepots" { "228980" "228980" } }`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := manager.Verify(location, "292030"); err != nil {
-		t.Fatal(err)
+
+	owned, err := hasOwnershipMarker(path)
+	if err != nil || !owned {
+		t.Fatalf("expected ownership marker, got owned=%t err=%v", owned, err)
 	}
 }
 
-func TestPrepareChecksEveryLibraryBeforeSelectingPrimary(t *testing.T) {
-	root := t.TempDir()
-	other := t.TempDir()
-	for _, library := range []string{root, other} {
-		if err := os.Mkdir(filepath.Join(library, "steamapps"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+func TestAddAndRemove(t *testing.T) {
+	steamApps := testSteamApps(t)
+	created, err := Add("292030")
+	if err != nil || !created {
+		t.Fatalf("expected manifest creation, got created=%t err=%v", created, err)
 	}
-	path := filepath.Join(other, "steamapps", "appmanifest_3489700.acf")
+
+	if created, err = Add("292030"); err != nil || created {
+		t.Fatalf("expected owned manifest reuse, got created=%t err=%v", created, err)
+	}
+
+	if err := Remove("292030"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(steamApps, "appmanifest_292030.acf")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected manifest removal, got %v", err)
+	}
+}
+
+func TestAddAndRemoveRejectManifestWithoutMarker(t *testing.T) {
+	steamApps := testSteamApps(t)
+	path := filepath.Join(steamApps, "appmanifest_3489700.acf")
 	if err := os.WriteFile(path, []byte("ordinary manifest"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	manager := NewManager(func() ([]Library, error) {
-		return []Library{{Root: root, SteamApps: filepath.Join(root, "steamapps")}, {Root: other, SteamApps: filepath.Join(other, "steamapps")}}, nil
-	})
-	if _, err := manager.Prepare("3489700"); !errors.Is(err, ErrConflict) {
-		t.Fatalf("expected cross-library conflict, got %v", err)
+
+	if _, err := Add("3489700"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected conflict, got %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "steamapps", "appmanifest_3489700.acf")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("primary manifest was unexpectedly created: %v", err)
+	if err := Remove("3489700"); !errors.Is(err, ErrNotOwned) {
+		t.Fatalf("expected missing ownership marker, got %v", err)
 	}
 }
 
-func TestVerifyRejectsChangedOwnershipInvariants(t *testing.T) {
-	manager, _, _ := testManager(t)
-	location, err := manager.Prepare("3489700")
-	if err != nil {
+func TestDiscoverSteamAppsPathSupportsFlatpak(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	flatpakPath := filepath.Join(home, ".var", "app", "com.valvesoftware.Steam", "data", "Steam", "steamapps")
+	if err := os.MkdirAll(flatpakPath, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(location.ManifestPath, []byte(`"AppState" { "appid" "3489700" "StateFlags" "4" "SizeOnDisk" "1" "installdir" "__gsp_saved_3489700" "InstalledDepots" {} }`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := manager.Verify(location, "3489700"); !errors.Is(err, ErrNotOwned) {
-		t.Fatalf("expected ownership failure, got %v", err)
+
+	path, err := discoverSteamAppsPath()
+	if err != nil || path != flatpakPath {
+		t.Fatalf("expected Flatpak steamapps path, got path=%q err=%v", path, err)
 	}
 }

@@ -5,10 +5,9 @@ import LoadingSpinner from '@/shared/components/loading-spinner';
 import { useBackendState } from '@/shared/hooks/useBackendState';
 
 const MainPage: FC = () => {
-  const { status, error, retry } = useBackendState();
+  const { state, error, retry } = useBackendState();
 
-  if (status === 'idle' || status === 'loading') return <LoadingSpinner />;
-  if (status === 'error') {
+  if (!state && error) {
     return (
       <PanelSection title='Backend unavailable'>
         <PanelSectionRow>
@@ -19,6 +18,7 @@ const MainPage: FC = () => {
       </PanelSection>
     );
   }
+  if (!state) return <LoadingSpinner />;
 
   return <ShortcutMappingPanel />;
 };

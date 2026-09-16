@@ -5,6 +5,14 @@ import (
 	"strconv"
 )
 
+type Mapping struct {
+	ShortcutAppID string `json:"shortcutAppId"`
+	SteamAppID    string `json:"steamAppId"`
+	Name          string `json:"name"`
+	SaveToSteam   bool   `json:"saveToSteam,omitempty"`
+	Playtime      int    `json:"playtime,omitempty"`
+}
+
 func ValidateAppID(value string) error {
 	if value == "" {
 		return fmt.Errorf("AppID is required")
@@ -23,6 +31,13 @@ func ValidateAppID(value string) error {
 	return nil
 }
 
+func ValidateName(value string) error {
+	if value == "" {
+		return fmt.Errorf("name is required")
+	}
+	return nil
+}
+
 func Validate(values []Mapping) error {
 	if values == nil {
 		return fmt.Errorf("mappings must be an array")
@@ -35,6 +50,9 @@ func Validate(values []Mapping) error {
 		}
 		if err := ValidateAppID(mapping.SteamAppID); err != nil {
 			return fmt.Errorf("mapping %d steamAppId: %w", index, err)
+		}
+		if err := ValidateName(mapping.Name); err != nil {
+			return fmt.Errorf("mapping %d name: %w", index, err)
 		}
 		if _, exists := seen[mapping.ShortcutAppID]; exists {
 			return fmt.Errorf("duplicate shortcutAppId %q", mapping.ShortcutAppID)

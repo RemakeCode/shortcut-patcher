@@ -96,14 +96,19 @@ export function clearNativeAchievementDataForApp(appId: number): void {
   const originalState = originalAchievementStates.get(appId);
   if (!originalState) return;
 
-  originalState.details.achievements = originalState.achievements;
+  const currentAchievements = originalState.details.achievements;
+  const marker = currentAchievements && getNativeAchievementMarker(currentAchievements);
+  if (marker?.originalAchievements === originalState.achievements) {
+    originalState.details.achievements = originalState.achievements;
+  }
   originalAchievementStates.delete(appId);
 }
 
 /** Restores every overridden observable value during plugin teardown. */
 export function clearNativeAchievementData(): void {
   for (const { details, achievements } of originalAchievementStates.values()) {
-    details.achievements = achievements;
+    const marker = details.achievements && getNativeAchievementMarker(details.achievements);
+    if (marker?.originalAchievements === achievements) details.achievements = achievements;
   }
 
   originalAchievementStates.clear();

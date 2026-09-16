@@ -9,8 +9,19 @@
 import type { AppAchievement, AppAchievementResponse, SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
 import { findModule } from '@decky/ui';
 import { EResult } from '@decky/ui/dist/globals/steam-client/shared';
-import { getMappingsSnapshot } from '@/shared/backend-state/state-service';
-import { getNativeAchievementData, getNativeAchievementRouteData } from '@/tabs/your-stuff-tab/achievement-store-patch';
+import {
+  getBackendStateSnapshot,
+  getMappingsSnapshot,
+  getPreservedMappingSnapshot
+} from '@/shared/backend-state/state-service';
+import { requestMappedAchievementData } from '@/shared/utils/mapped-achievements';
+import {
+  clearNativeAchievementDataForApp,
+  getNativeAchievementData,
+  getNativeAchievementRouteData,
+  hasPopulatedNativeAchievementData,
+  setNativeAchievementData
+} from '@/tabs/your-stuff-tab/achievement-store-patch';
 
 interface AchievementRoutePatchMarker {
   original: typeof SteamClient.Apps.GetMyAchievementsForApp;
@@ -25,7 +36,14 @@ const APP_OVERVIEW_PATCH_MARKER = Symbol.for('game-shortcut-patcher.get-achievem
 const ROUTE_ACHIEVEMENTS_STORAGE_PREFIX = 'game-shortcut-patcher.route-achievements.';
 const routeAppOverviews = new Map<number, SteamAppOverview>();
 const routeAchievements = new Map<number, AppAchievement[]>();
+const savedAchievementLoads = new Map<number, Promise<AppAchievement[] | undefined>>();
 const persistedRouteAppIds = new Set<number>();
+
+interface PersistedRoutePayload {
+  sourceShortcutAppId: string;
+  appId: number;
+  achievements: AppAchievement[];
+}
 
 interface NativeAchievementPageData {
   achieved: Record<string, AppAchievement>;
@@ -76,20 +94,55 @@ function getPatchMarker(
 }
 
 function getRouteAchievements(appId: number): AppAchievement[] | undefined {
-  if (getNativeAchievementData(appId)) {
+  if (getNativeAchievementData(appId) && isMappedNonOwnedApp(appId)) {
     return routeAchievements.get(appId) ?? getNativeAchievementRouteData(appId);
   }
 
   return getPersistedRouteAchievements(appId);
 }
 
+function loadSavedAchievementData(appId: number): Promise<AppAchievement[] | undefined> {
+  const existing = savedAchievementLoads.get(appId);
+  if (existing) return existing;
+
+  const mapping = getPreservedMappingSnapshot(String(appId));
+  if (!mapping || !mapping.saveToSteam || !isMappedNonOwnedApp(appId)) return Promise.resolve(undefined);
+
+  const overview = window.appStore.GetAppOverviewByAppID(appId);
+  if (!overview || hasPopulatedNativeAchievementData(appId)) return Promise.resolve(undefined);
+
+  const loading = requestMappedAchievementData(appId, getBackendStateSnapshot().state.settings.showUnlockedAchievements)
+    .then((data) => {
+      if (!isMappedNonOwnedApp(appId)) return undefined;
+      const details = window.appDetailsStore.GetAppDetails(appId);
+      if (!details) return undefined;
+      setNativeAchievementRouteData(appId, overview, data.route, {
+        sourceShortcutAppId: mapping.shortcutAppId
+      });
+      setNativeAchievementData(appId, data.details, data.route);
+      return data.route;
+    })
+    .catch((): AppAchievement[] | undefined => undefined);
+  savedAchievementLoads.set(appId, loading);
+  return loading;
+}
+
 /** Limits serialized fallback data to mapped apps that Steam does not consider owned. */
 function isMappedNonOwnedApp(appId: number): boolean {
   try {
+    if (!getBackendStateSnapshot().state) return false;
     const details = window.appDetailsStore.GetAppDetails(appId);
     if (details?.bIsSubscribedTo) return false;
 
-    return getMappingsSnapshot().some((mapping) => Number(mapping.steamAppId) === appId);
+    return getMappingsSnapshot().some((mapping) => {
+      if (Number(mapping.steamAppId) !== appId) return false;
+      const sourceOverview = window.appStore.GetAppOverviewByAppID(Number(mapping.shortcutAppId)) as {
+        BIsShortcut?: () => boolean;
+      } | null;
+      if (sourceOverview?.BIsShortcut?.()) return true;
+      const record = getPreservedMappingSnapshot(String(appId));
+      return record?.shortcutAppId === mapping.shortcutAppId && record.saveToSteam;
+    });
   } catch {
     return false;
   }
@@ -100,22 +153,54 @@ function getPersistedRouteAchievements(appId: number): AppAchievement[] | undefi
   if (!isMappedNonOwnedApp(appId)) return undefined;
 
   try {
-    const rawAchievements = localStorage.getItem(`${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`);
-    const achievements = rawAchievements ? (JSON.parse(rawAchievements) as unknown) : undefined;
-    return Array.isArray(achievements) ? (achievements as AppAchievement[]) : undefined;
+    const rawPayload = localStorage.getItem(`${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`);
+    const payload = rawPayload ? (JSON.parse(rawPayload) as Partial<PersistedRoutePayload>) : undefined;
+
+    if (
+      !payload ||
+      typeof payload.sourceShortcutAppId !== 'string' ||
+      payload.appId !== appId ||
+      !Array.isArray(payload.achievements) ||
+      !isSelectedSource(appId, payload.sourceShortcutAppId)
+    ) {
+      return undefined;
+    }
+    return payload.achievements;
   } catch {
     return undefined;
   }
 }
 
 /** Publishes a route snapshot for SteamUI contexts that do not share this module instance. */
-function persistRouteAchievements(appId: number, achievements: AppAchievement[]): void {
+function persistRouteAchievements(
+  appId: number,
+  achievements: AppAchievement[],
+  context?: { sourceShortcutAppId: string }
+): void {
+  if (!context || !isMappedNonOwnedApp(appId) || !isSelectedSource(appId, context.sourceShortcutAppId)) return;
   try {
-    localStorage.setItem(`${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`, JSON.stringify(achievements));
+    const payload: PersistedRoutePayload = {
+      sourceShortcutAppId: context.sourceShortcutAppId,
+      appId,
+      achievements
+    };
+    localStorage.setItem(`${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`, JSON.stringify(payload));
     persistedRouteAppIds.add(appId);
   } catch {
     // The in-memory registry remains usable in contexts where storage is unavailable.
   }
+}
+
+function isSelectedSource(appId: number, sourceShortcutAppId: string): boolean {
+  const mapping = getMappingsSnapshot().find(
+    (candidate) => Number(candidate.steamAppId) === appId && candidate.shortcutAppId === sourceShortcutAppId
+  );
+  if (!mapping) return false;
+  const sourceOverview = window.appStore.GetAppOverviewByAppID(Number(sourceShortcutAppId)) as {
+    BIsShortcut?: () => boolean;
+  } | null;
+  if (sourceOverview?.BIsShortcut?.()) return true;
+  return getPreservedMappingSnapshot(String(appId))?.shortcutAppId === sourceShortcutAppId;
 }
 
 /**
@@ -239,8 +324,12 @@ function setAchievementPageCache(appId: number, achievements: AppAchievement[]):
   });
 
   const globalData = Object.fromEntries(achievements.map((achievement) => [achievement.strID, achievement.flAchieved]));
+  const globalValue = { data: globalData };
+  Object.defineProperty(globalValue, ACHIEVEMENT_PAGE_CACHE_MARKER, {
+    value: { original }
+  });
   store.m_mapMyAchievements.set(appId, myValue);
-  store.m_mapGlobalAchievements.set(appId, { data: globalData });
+  store.m_mapGlobalAchievements.set(appId, globalValue);
   return true;
 }
 
@@ -249,11 +338,17 @@ function restoreAchievementPageCache(appId: number, original: OriginalAchievemen
   const store = resolveAchievementPageStore();
   if (!store) return;
 
-  if (original.myHadValue) store.m_mapMyAchievements.set(appId, original.myValue);
-  else store.m_mapMyAchievements.delete(appId);
+  const currentMyValue = store.m_mapMyAchievements.get(appId);
+  if (getCacheMarker(currentMyValue)?.original === original) {
+    if (original.myHadValue) store.m_mapMyAchievements.set(appId, original.myValue);
+    else store.m_mapMyAchievements.delete(appId);
+  }
 
-  if (original.globalHadValue) store.m_mapGlobalAchievements.set(appId, original.globalValue);
-  else store.m_mapGlobalAchievements.delete(appId);
+  const currentGlobalValue = store.m_mapGlobalAchievements.get(appId);
+  if (getCacheMarker(currentGlobalValue)?.original === original) {
+    if (original.globalHadValue) store.m_mapGlobalAchievements.set(appId, original.globalValue);
+    else store.m_mapGlobalAchievements.delete(appId);
+  }
 }
 
 /** Restores every mapped cache entry after all route registrations are removed. */
@@ -274,11 +369,12 @@ export function setNativeAchievementRouteOverview(appId: number, overview: Steam
 export function setNativeAchievementRouteData(
   appId: number,
   overview: SteamAppOverview,
-  achievements: AppAchievement[]
+  achievements: AppAchievement[],
+  context?: { sourceShortcutAppId: string }
 ): void {
   setNativeAchievementRouteOverview(appId, overview);
   routeAchievements.set(appId, achievements);
-  persistRouteAchievements(appId, achievements);
+  persistRouteAchievements(appId, achievements, context);
   setAchievementPageCache(appId, achievements);
 }
 
@@ -286,6 +382,8 @@ export function setNativeAchievementRouteData(
 export function clearNativeAchievementRouteData(appId: number): void {
   routeAppOverviews.delete(appId);
   routeAchievements.delete(appId);
+  savedAchievementLoads.delete(appId);
+  clearNativeAchievementDataForApp(appId);
 
   const originalCache = originalAchievementPageCaches.get(appId);
   if (originalCache) {
@@ -293,7 +391,11 @@ export function clearNativeAchievementRouteData(appId: number): void {
     originalAchievementPageCaches.delete(appId);
   }
 
-  localStorage.removeItem(`${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`);
+  try {
+    localStorage.removeItem(`${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`);
+  } catch {
+    // Storage can be unavailable in a secondary Steam CEF context.
+  }
   persistedRouteAppIds.delete(appId);
 }
 
@@ -314,7 +416,10 @@ export function installAchievementRoutePatch(): () => void {
 
   const patchedMethod = async function (appId: string): Promise<AppAchievementResponse> {
     const numericAppId = Number(appId);
-    const achievements = Number.isSafeInteger(numericAppId) ? getRouteAchievements(numericAppId) : undefined;
+    let achievements = Number.isSafeInteger(numericAppId) ? getRouteAchievements(numericAppId) : undefined;
+    if (!achievements && Number.isSafeInteger(numericAppId)) {
+      achievements = await loadSavedAchievementData(numericAppId);
+    }
 
     if (achievements) {
       return {
@@ -350,10 +455,16 @@ export function installAchievementRoutePatch(): () => void {
     }
     routeAppOverviews.clear();
     routeAchievements.clear();
+    savedAchievementLoads.clear();
     restoreAchievementPageCaches();
     for (const appId of persistedRouteAppIds) {
-      localStorage.removeItem(`${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`);
+      try {
+        localStorage.removeItem(`${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`);
+      } catch {
+        // The in-memory route registry is still cleaned up.
+      }
     }
     persistedRouteAppIds.clear();
+    cachedAchievementPageStore = undefined;
   };
 }

@@ -1,9 +1,17 @@
-import { useState } from 'react';
 import type { FC } from 'react';
-import { Dropdown, Field, Focusable, PanelSection, PanelSectionRow, ToggleField } from '@decky/ui';
+import { useState } from 'react';
 import type { SingleDropdownOption } from '@decky/ui';
-import { FiX } from 'react-icons/fi';
+import {
+  DialogButtonPrimary,
+  Dropdown,
+  Field,
+  Navigation,
+  PanelSection,
+  PanelSectionRow,
+  ToggleField
+} from '@decky/ui';
 import { SteamAppSearchForm } from '@/qam/steam-app-search/steam-app-search-form';
+import { MAPPINGS_ROUTE } from '@/pages/mappings';
 import { useShortcuts } from '@/shared/hooks/useShortcuts';
 import { useShortcutMappings } from '@/shared/hooks/useShortcutMappings';
 import { useSettings } from '@/shared/hooks/useSettings';
@@ -14,27 +22,9 @@ const shortcutMappingPanelStyles = `
   .gsp-shortcut-mapping-editor {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin-bottom: 8px;
+    gap: 16px;
   }
 
-  .gsp-remove-mapping-button {
-    display: flex;
-    width: 24px;
-    min-width: 24px;
-    height: 40px;
-    min-height: 40px;
-    padding: 0;
-    align-items: center;
-    justify-content: center;
-    color: var(--text-muted);
-    cursor: pointer;
-  }
-
-  .gsp-remove-mapping-button-focused {
-    color: white;
-    background: rgba(255, 255, 255, 0.18);
-  }
 `;
 
 let _pendingAppId: string | null = null;
@@ -61,8 +51,8 @@ function consumePendingAppId() {
 }
 
 const ShortcutMappingPanel: FC = () => {
-  const shortcuts = useShortcuts();
-  const { mappings, setMapping, removeMapping } = useShortcutMappings();
+  const shortcuts = useShortcuts({ unmappedOnly: true });
+  const { mappings, setMapping } = useShortcutMappings();
   const {
     showUnlockedAchievements,
     showShortcutPlaytime,
@@ -78,7 +68,6 @@ const ShortcutMappingPanel: FC = () => {
     label: s.display_name
   }));
 
-  const existingMapping = selectedAppId ? mappings.find((m) => m.shortcutAppId === selectedAppId) : undefined;
   const selectedShortcut = selectedAppId ? shortcuts.find((shortcut) => shortcut.appid === selectedAppId) : undefined;
   const mappingFlowActive = selectedShortcut !== undefined;
 
@@ -88,22 +77,11 @@ const ShortcutMappingPanel: FC = () => {
     setSelectedAppId(appid);
   };
 
-  const handleSave = async (steamAppId: string) => {
+  const handleSave = async (steamAppId: string, name: string) => {
     if (selectedAppId === null) return;
-    await setMapping(selectedAppId, steamAppId);
+    await setMapping(selectedAppId, steamAppId, name);
     clearPendingAppId();
     setSelectedAppId(null);
-  };
-
-  const handleRemove = (shortcutId: string) => {
-    void removeMapping(shortcutId)
-      .then(() => {
-        if (shortcutId === selectedAppId) {
-          clearPendingAppId();
-          setSelectedAppId(null);
-        }
-      })
-      .catch((error: unknown) => console.error('[Game Shortcut Patcher] failed to remove mapping', error));
   };
 
   const handleCancel = () => {
@@ -114,50 +92,30 @@ const ShortcutMappingPanel: FC = () => {
   return (
     <PanelSection title='Shortcut Mappings'>
       <style>{shortcutMappingPanelStyles}</style>
-      <div className='gsp-shortcut-mapping-editor'>
-        <Dropdown
-          rgOptions={dropdownOptions}
-          selectedOption={selectedAppId}
-          strDefaultLabel='Select a shortcut...'
-          menuLabel='Game Shortcuts'
-          onChange={handleDropdownChange}
-        />
-        {selectedShortcut !== undefined && (
-          <SteamAppSearchForm
-            key={selectedShortcut.appid}
-            shortcut={selectedShortcut}
-            currentSteamAppId={existingMapping?.steamAppId}
-            onSave={handleSave}
-            onCancel={handleCancel}
-          />
-        )}
-      </div>
-      {mappings.length > 0 && (
-        <>
-          <PanelSectionRow>
-            <Field label='' description='' />
-          </PanelSectionRow>
-          {mappings.map((m) => {
-            const name = shortcuts.find((s) => s.appid === m.shortcutAppId)?.display_name ?? `App ${m.shortcutAppId}`;
-            return (
-              <PanelSectionRow key={m.shortcutAppId}>
-                <Field label={name} description={`Steam ID: ${m.steamAppId}`}>
-                  <Focusable
-                    className='gsp-remove-mapping-button'
-                    focusClassName='gsp-remove-mapping-button-focused'
-                    role='button'
-                    aria-label={`Remove mapping for ${name}`}
-                    onActivate={() => handleRemove(m.shortcutAppId)}
-                    onClick={() => handleRemove(m.shortcutAppId)}
-                  >
-                    <FiX aria-hidden size={16} />
-                  </Focusable>
-                </Field>
-              </PanelSectionRow>
-            );
-          })}
-        </>
-      )}
+      <Field
+        className='gsp-shortcut-mapping-editor'
+        description='Select from a list of shortcuts to map to Steam'
+        label={
+          <>
+            <Dropdown
+              rgOptions={dropdownOptions}
+              selectedOption={selectedShortcut?.appid ?? null}
+              strDefaultLabel='Select a shortcut...'
+              menuLabel='Game Shortcuts'
+              onChange={handleDropdownChange}
+            />
+            {selectedShortcut !== undefined && (
+              <SteamAppSearchForm
+                key={selectedShortcut.appid}
+                shortcut={selectedShortcut}
+                onSave={handleSave}
+                onCancel={handleCancel}
+              />
+            )}
+          </>
+        }
+      />
+
       {!mappingFlowActive && (
         <>
           <PanelSectionRow>
@@ -196,6 +154,19 @@ const ShortcutMappingPanel: FC = () => {
               }}
             />
           </PanelSectionRow>
+
+          <Field
+            label={
+              <DialogButtonPrimary
+                onClick={() => {
+                  Navigation.Navigate(MAPPINGS_ROUTE);
+                  Navigation.CloseSideMenus();
+                }}
+              >
+                Manage Shortcuts{mappings.length > 0 ? ` (${mappings.length})` : ''}
+              </DialogButtonPrimary>
+            }
+          ></Field>
         </>
       )}
     </PanelSection>

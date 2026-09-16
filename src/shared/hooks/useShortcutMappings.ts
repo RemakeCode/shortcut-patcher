@@ -1,21 +1,27 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import {
-  getBackendStateSnapshot,
+  createMapping,
+  getMappingsSnapshot,
+  patchMapping,
   removeMapping,
-  subscribeBackendState,
-  upsertMapping
+  subscribeBackendState
 } from '@/shared/backend-state/state-service';
 
 export const useShortcutMappings = () => {
-  const { state } = useSyncExternalStore(subscribeBackendState, getBackendStateSnapshot);
+  const mappings = useSyncExternalStore(subscribeBackendState, getMappingsSnapshot);
 
-  const setMapping = useCallback((shortcutAppId: string, steamAppId: string) => {
-    return upsertMapping(shortcutAppId, steamAppId);
-  }, []);
+  const setMapping = useCallback(
+    (shortcutAppId: string, steamAppId: string, name: string) => {
+      return mappings.some((mapping) => mapping.shortcutAppId === shortcutAppId)
+        ? patchMapping(shortcutAppId, { steamAppId, name })
+        : createMapping(shortcutAppId, steamAppId, name);
+    },
+    [mappings]
+  );
 
   const remove = useCallback((shortcutAppId: string) => {
     return removeMapping(shortcutAppId);
   }, []);
 
-  return { mappings: state.mappings, setMapping, removeMapping: remove };
+  return { mappings, setMapping, removeMapping: remove };
 };

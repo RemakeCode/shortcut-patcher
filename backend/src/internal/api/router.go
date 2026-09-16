@@ -3,6 +3,7 @@ package api
 import (
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -15,6 +16,7 @@ const maxRequestBodyBytes = 2 << 20
 type Server struct {
 	store  *storage.Store
 	logger *log.Logger
+	mu     sync.Mutex
 }
 
 func NewRouter(store *storage.Store, logger *log.Logger) http.Handler {
@@ -22,7 +24,6 @@ func NewRouter(store *storage.Store, logger *log.Logger) http.Handler {
 		store:  store,
 		logger: logger,
 	}
-
 	router := chi.NewRouter()
 	router.Use(middleware.Recoverer)
 	router.Use(server.cors)
@@ -30,7 +31,8 @@ func NewRouter(store *storage.Store, logger *log.Logger) http.Handler {
 
 	router.Route("/api/v1", func(router chi.Router) {
 		router.Get("/state", Wrap(server.logger, server.getState))
-		router.Put("/mappings/{shortcutAppId}", Wrap(server.logger, server.putMapping))
+		router.Post("/mappings/{shortcutAppId}", Wrap(server.logger, server.postMapping))
+		router.Patch("/mappings/{shortcutAppId}", Wrap(server.logger, server.patchMapping))
 		router.Delete("/mappings/{shortcutAppId}", Wrap(server.logger, server.deleteMapping))
 		router.Patch("/settings", Wrap(server.logger, server.patchSettings))
 	})
@@ -44,7 +46,7 @@ func (server *Server) cors(next http.Handler) http.Handler {
 			response.Header().Set("Access-Control-Allow-Origin", origin)
 			response.Header().Set("Vary", "Origin")
 			response.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-			response.Header().Set("Access-Control-Allow-Methods", "GET, PUT, PATCH, DELETE, OPTIONS")
+			response.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		}
 		if request.Method == http.MethodOptions {
 			if origin != "" && origin != "https://steamloopback.host" {

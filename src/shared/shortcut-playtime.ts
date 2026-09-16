@@ -1,5 +1,5 @@
 import type { SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
-import { getBackendStateSnapshot, subscribeBackendState } from '@/shared/backend-state/state-service';
+import { getBackendStateSnapshot, patchMapping, subscribeBackendState } from '@/shared/backend-state/state-service';
 
 const LOG_PREFIX = '[Game Shortcut Patcher][Shortcut Playtime]';
 
@@ -154,7 +154,7 @@ export function installShortcutPlaytime(): () => void {
   };
 
   const refresh = (appId: number): void => {
-    if (!enabled || disposed) return;
+    if (disposed) return;
     if (!isShortcut(getOverview(appId))) {
       forget(appId, true);
       return;
@@ -164,18 +164,20 @@ export function installShortcutPlaytime(): () => void {
     requests.set(appId, request);
     void SteamClient.Apps.GetPlaytime(appId)
       .then((playtime) => {
-        if (disposed || !enabled || requests.get(appId) !== request) return;
-        if (!playtime || !isMinuteCount(playtime.nPlaytimeForever) || !isMinuteCount(playtime.nPlaytimeLastTwoWeeks)) {
-          return;
-        }
-        if (playtime.nPlaytimeForever === 0) {
+        if (disposed || requests.get(appId) !== request) return;
+        if (!isShortcut(getOverview(appId))) {
           forget(appId, true);
           return;
         }
+        if (!playtime || !isMinuteCount(playtime.nPlaytimeForever)) {
+          return;
+        }
+
+        const minutesLastTwoWeeks = isMinuteCount(playtime.nPlaytimeLastTwoWeeks) ? playtime.nPlaytimeLastTwoWeeks : 0;
 
         const snapshot = {
           minutesForever: playtime.nPlaytimeForever,
-          minutesLastTwoWeeks: playtime.nPlaytimeLastTwoWeeks
+          minutesLastTwoWeeks
         };
         const previous = snapshots.get(appId);
         snapshots.set(appId, snapshot);
@@ -186,10 +188,21 @@ export function installShortcutPlaytime(): () => void {
         ) {
           publish();
         }
-        apply(appId, snapshot);
+        if (enabled) apply(appId, snapshot);
+
+        const mapping = getBackendStateSnapshot().state.mappings.find(
+          (candidate) => candidate.shortcutAppId === String(appId)
+        );
+        if (mapping && (!previous || previous.minutesForever !== snapshot.minutesForever)) {
+          void patchMapping(mapping.shortcutAppId, { playtime: snapshot.minutesForever }).catch((error: unknown) => {
+            if (!disposed) {
+              console.warn(`${LOG_PREFIX} playtime could not be saved for shortcut ${appId}`, error);
+            }
+          });
+        }
       })
       .catch((error: unknown) => {
-        if (!disposed && enabled && requests.get(appId) === request) {
+        if (!disposed && requests.get(appId) === request) {
           console.warn(`${LOG_PREFIX} playtime could not be loaded for shortcut ${appId}`, error);
         }
       });
@@ -211,12 +224,11 @@ export function installShortcutPlaytime(): () => void {
     repairTimer = window.setTimeout(repairOwnedProjections, 0);
   };
 
-  const stop = (): void => {
+  const stopProjection = (): void => {
     if (repairTimer !== undefined) {
       window.clearTimeout(repairTimer);
       repairTimer = undefined;
     }
-    enabled = false;
     requests.clear();
     [...projections.keys()].forEach((appId) => restore(appId));
     if (snapshots.size > 0) {
@@ -227,12 +239,13 @@ export function installShortcutPlaytime(): () => void {
 
   const syncSetting = (): void => {
     const state = getBackendStateSnapshot();
-    const shouldEnable = state.status === 'ready' && state.state.settings.showShortcutPlaytime;
+    const shouldEnable = state.state?.settings.showShortcutPlaytime === true;
     if (shouldEnable && !enabled) {
       enabled = true;
       reconcile();
     } else if (!shouldEnable && enabled) {
-      stop();
+      enabled = false;
+      stopProjection();
     }
   };
 
@@ -250,7 +263,7 @@ export function installShortcutPlaytime(): () => void {
     if (!disposed && !wasNotifyingSteam) {
       if (isShortcut(overview)) {
         if (previous !== overview && snapshots.has(appId)) forget(appId, true);
-        refresh(appId);
+        if (enabled) refresh(appId);
       } else if (snapshots.has(appId) || projections.has(appId)) {
         forget(appId, false);
       }
@@ -288,7 +301,8 @@ export function installShortcutPlaytime(): () => void {
     disposed = true;
     unsubscribe();
     unregisterAppLifetimeNotifications?.();
-    stop();
+    enabled = false;
+    stopProjection();
     if (appMap.set === patchedSet) appMap.set = originalSet;
     if (appMap.delete === patchedDelete) appMap.delete = originalDelete;
   };

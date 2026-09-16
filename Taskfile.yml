@@ -104,7 +104,7 @@ tasks:
     cmds:
       - task: package:sync
       - 'sudo -n rsync -a --delete "{{.ROOT_DIR}}/{{.PACKAGE_ROOT}}/" "{{.DECKY_PLUGIN_DIR}}/{{.PLUGIN_SLUG}}/"'
-
+      - 'touch "{{.DECKY_PLUGIN_DIR}}/{{.PLUGIN_SLUG}}/main.py"'
   deploy:dev:
     desc: Synchronize a debug-enabled development package into Decky
     cmds:

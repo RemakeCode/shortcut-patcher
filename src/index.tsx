@@ -1,7 +1,8 @@
 import { BsController } from 'react-icons/bs';
-import { definePlugin } from '@decky/api';
+import { definePlugin, routerHook } from '@decky/api';
 import { Marquee } from '@decky/ui';
 import MainPage from '@/main';
+import Mappings, { MAPPINGS_ROUTE } from '@/pages/mappings';
 import {
   getBackendStateSnapshot,
   hydrateBackendState,
@@ -21,9 +22,10 @@ export default definePlugin(() => {
 
   let uninstallMappingPatches: (() => void) | undefined;
   let dismounted = false;
+  routerHook.addRoute(MAPPINGS_ROUTE, Mappings);
 
   const installMappingPatchesWhenReady = () => {
-    if (dismounted || uninstallMappingPatches || getBackendStateSnapshot().status !== 'ready') return;
+    if (dismounted || uninstallMappingPatches || !getBackendStateSnapshot().state) return;
 
     // These patches synchronously read the hydrated mapping registry. The shortcut's
     // page-level route and launch identity remain unchanged.
@@ -52,6 +54,7 @@ export default definePlugin(() => {
       dismounted = true;
       unsubscribeBackendState();
       uninstallMappingPatches?.();
+      routerHook.removeRoute(MAPPINGS_ROUTE);
       clearNativeAchievementData();
       console.log(`${LOG_PREFIX} unmounting`);
     }
