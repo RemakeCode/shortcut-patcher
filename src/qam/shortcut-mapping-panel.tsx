@@ -70,6 +70,7 @@ const ShortcutMappingPanel: FC = () => {
 
   const selectedShortcut = selectedAppId ? shortcuts.find((shortcut) => shortcut.appid === selectedAppId) : undefined;
   const mappingFlowActive = selectedShortcut !== undefined;
+  const hasAvailableShortcuts = shortcuts.length > 0;
 
   const handleDropdownChange = (value: SingleDropdownOption) => {
     const appid = String(value.data);
@@ -94,14 +95,17 @@ const ShortcutMappingPanel: FC = () => {
       <style>{shortcutMappingPanelStyles}</style>
       <Field
         className='gsp-shortcut-mapping-editor'
-        description='Select from a list of shortcuts to map to Steam'
+        description={
+          hasAvailableShortcuts ? 'Select from a list of shortcuts to map to Steam' : 'No shortcuts available'
+        }
         label={
           <>
             <Dropdown
               rgOptions={dropdownOptions}
               selectedOption={selectedShortcut?.appid ?? null}
-              strDefaultLabel='Select a shortcut...'
+              strDefaultLabel={hasAvailableShortcuts ? 'Select a shortcut...' : 'No shortcuts available'}
               menuLabel='Game Shortcuts'
+              disabled={!hasAvailableShortcuts}
               onChange={handleDropdownChange}
             />
             {selectedShortcut !== undefined && (
