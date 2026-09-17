@@ -93,7 +93,7 @@ const ShortcutMappingPanel: FC = () => {
   return (
     <PanelSection title='Shortcut Mappings'>
       <style>{shortcutMappingPanelStyles}</style>
-      <Field
+      <Field highlightOnFocus={false}
         className='gsp-shortcut-mapping-editor'
         description={
           hasAvailableShortcuts ? 'Select from a list of shortcuts to map to Steam' : 'No shortcuts available'
@@ -159,7 +159,7 @@ const ShortcutMappingPanel: FC = () => {
             />
           </PanelSectionRow>
 
-          <Field
+          <Field highlightOnFocus={false}
             label={
               <DialogButtonPrimary
                 onClick={() => {
