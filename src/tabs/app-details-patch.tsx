@@ -3,6 +3,7 @@ import type { ComponentType, Context, ReactNode } from 'react';
 import { cloneElement, isValidElement, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { findModuleByExport, ReactRouter } from '@decky/ui';
 import type { AppDetails, SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
+import { getPreservedMappingSnapshot } from '@/shared/backend-state/state-service';
 import { useSettings } from '@/shared/hooks/useSettings';
 import { useShortcutMappings } from '@/shared/hooks/useShortcutMappings';
 import { getShortcutPlaytimeSnapshot, subscribeShortcutPlaytime } from '@/shared/shortcut-playtime';
@@ -10,6 +11,7 @@ import { type MappedAchievementData, requestMappedAchievementData } from '@/shar
 import { requestMappedAppDetails } from '@/shared/utils/mapped-app-details';
 import {
   createMappedAppOverview,
+  createPreservedAppOverview,
   type MappedStoreMetadata,
   requestMappedStoreMetadata
 } from '@/shared/utils/mapped-app-overview';
@@ -18,6 +20,7 @@ import { registerNativeActivity } from '@/tabs/activity-tab/activity-patch';
 import { installCommunityVideoPatch } from '@/tabs/community-tab/video-patch';
 import {
   clearNativeAchievementRouteData,
+  loadSavedAchievementData,
   setNativeAchievementRouteData,
   setNativeAchievementRouteOverview
 } from '@/tabs/your-stuff-tab/achievement-route-patch';
@@ -196,6 +199,37 @@ function mapNativeTree(
   }
   if (Object.prototype.hasOwnProperty.call(props, 'children')) {
     const mappedChildren = mapNativeTree(props.children as ReactNode, shortcutAppId, mappedDetails, mappedOverview);
+    if (mappedChildren !== props.children) {
+      replacements.children = mappedChildren;
+      changed = true;
+    }
+  }
+
+  return changed ? cloneElement(node, replacements) : node;
+}
+
+function mapPreservedTree(node: ReactNode, appId: number, details: AppDetails, overview: SteamAppOverview): ReactNode {
+  if (Array.isArray(node)) {
+    return node.map((child) => mapPreservedTree(child, appId, details, overview));
+  }
+  if (!isValidElement<Record<string, unknown>>(node)) return node;
+
+  const props = node.props;
+  const replacements: Record<string, unknown> = {};
+  let changed = false;
+  const currentDetails = props.details as Partial<AppDetails> | undefined;
+  const currentOverview = props.overview as Partial<SteamAppOverview> | undefined;
+
+  if (Number(currentDetails?.unAppID) === appId) {
+    replacements.details = details;
+    changed = true;
+  }
+  if (Number(currentOverview?.appid) === appId) {
+    replacements.overview = overview;
+    changed = true;
+  }
+  if (Object.prototype.hasOwnProperty.call(props, 'children')) {
+    const mappedChildren = mapPreservedTree(props.children as ReactNode, appId, details, overview);
     if (mappedChildren !== props.children) {
       replacements.children = mappedChildren;
       changed = true;
@@ -500,12 +534,56 @@ export function installAppDetailsPatch(): () => void {
       const routerValue = RouterContext ? useContext(RouterContext) : undefined;
       const pathname = routerValue?.location?.pathname ?? window.location?.pathname ?? '';
       const shortcutAppId = getAppIdFromPathname(pathname);
-      const { useBigPictureYouTubeFallback } = useSettings();
+      const numericAppId = parseSteamAppId(shortcutAppId);
+      const { mappings } = useShortcutMappings();
+      const { showShortcutPlaytime, showUnlockedAchievements, useBigPictureYouTubeFallback } = useSettings();
+      const preservedMapping = mappings.find((mapping) => mapping.saveToSteam && mapping.steamAppId === shortcutAppId);
+      const preservedDetails = numericAppId === null ? null : window.appDetailsStore.GetAppDetails(numericAppId);
+      const preservedOverview = numericAppId === null ? null : window.appStore.GetAppOverviewByAppID(numericAppId);
+      const canPatchPreservedApp = Boolean(
+        preservedMapping && preservedDetails && preservedOverview && !preservedDetails.bIsSubscribedTo
+      );
+      const [, setPreservedDataVersion] = useState(0);
+
+      useEffect(() => {
+        if (!canPatchPreservedApp || numericAppId === null) return undefined;
+
+        let isCurrent = true;
+        void loadSavedAchievementData(numericAppId).then(() => {
+          if (isCurrent) setPreservedDataVersion((version) => version + 1);
+        });
+
+        return () => {
+          isCurrent = false;
+          const currentDetails = window.appDetailsStore.GetAppDetails(numericAppId);
+          if (!getPreservedMappingSnapshot(String(numericAppId)) || currentDetails?.bIsSubscribedTo) {
+            clearNativeAchievementRouteData(numericAppId);
+          }
+        };
+      }, [
+        canPatchPreservedApp,
+        numericAppId,
+        preservedMapping?.playtime,
+        preservedMapping?.shortcutAppId,
+        showShortcutPlaytime,
+        showUnlockedAchievements
+      ]);
+
       if (!shortcutAppId || !Array.isArray(props.tabs)) {
         return <OriginalType {...props} />;
       }
       if (isShortcutApp(shortcutAppId)) {
         return <MappedAppDetailsTabs OriginalType={originalType} shortcutAppId={shortcutAppId} tabsProps={props} />;
+      }
+      if (canPatchPreservedApp && numericAppId !== null && preservedMapping && preservedDetails && preservedOverview) {
+        const overview = showShortcutPlaytime
+          ? createPreservedAppOverview(preservedOverview, preservedMapping.playtime)
+          : preservedOverview;
+        const tabs = props.tabs.map((tab) => ({
+          ...tab,
+          content: mapPreservedTree(tab.content, numericAppId, preservedDetails, overview)
+        }));
+        return <OriginalType {...props} tabs={tabs} />;
       }
       if (useBigPictureYouTubeFallback && isGameApp(shortcutAppId)) {
         return (

@@ -11,18 +11,13 @@ interface AppDetailsStoreWithDetails {
   GetAppDetails(appId: number): AppDetails | null;
 }
 
-interface OriginalAchievementState {
-  details: AppDetails;
-  achievements: AppDetails['achievements'];
-}
-
 interface NativeAchievementMarker {
   originalAchievements: AppDetails['achievements'];
   routeAchievements?: AppAchievement[];
 }
 
 const NATIVE_ACHIEVEMENT_MARKER = Symbol.for('game-shortcut-patcher.native-achievements');
-const originalAchievementStates = new Map<number, OriginalAchievementState>();
+const originalAchievementStates = new Map<number, Map<AppDetails, AppDetails['achievements']>>();
 
 function getNativeAchievementMarker(achievements: AppDetails['achievements']): NativeAchievementMarker | undefined {
   return (achievements as unknown as { [key: symbol]: NativeAchievementMarker | undefined })[NATIVE_ACHIEVEMENT_MARKER];
@@ -53,28 +48,24 @@ export function setNativeAchievementData(
   const details = appDetailsStore.GetAppDetails(appId);
   if (!details) throw new Error(`Mapped app details are unavailable for ${appId}`);
 
-  const existingMarker = getNativeAchievementMarker(achievements);
-  if (existingMarker) {
-    if (details.achievements !== achievements) details.achievements = achievements;
-    return;
+  let appStates = originalAchievementStates.get(appId);
+  if (!appStates) {
+    appStates = new Map();
+    originalAchievementStates.set(appId, appStates);
   }
 
-  const inheritedOriginalAchievements = getNativeAchievementMarker(details.achievements)?.originalAchievements;
-  if (!originalAchievementStates.has(appId)) {
-    originalAchievementStates.set(appId, {
-      details,
-      achievements: inheritedOriginalAchievements ?? details.achievements
-    });
-  }
+  const currentMarker = getNativeAchievementMarker(details.achievements);
+  const originalAchievements = currentMarker?.originalAchievements ?? details.achievements;
+  appStates.set(details, originalAchievements);
 
-  const originalAchievements = originalAchievementStates.get(appId)?.achievements ?? details.achievements;
-  Object.defineProperty(achievements, NATIVE_ACHIEVEMENT_MARKER, {
+  const installedAchievements = { ...achievements } as AppDetails['achievements'];
+  Object.defineProperty(installedAchievements, NATIVE_ACHIEVEMENT_MARKER, {
     configurable: false,
     enumerable: false,
     value: { originalAchievements, routeAchievements },
     writable: false
   });
-  details.achievements = achievements;
+  details.achievements = installedAchievements;
 }
 
 /** Returns only plugin-owned achievement data, never an ordinary Steam collection. */
@@ -93,22 +84,23 @@ export function getNativeAchievementRouteData(appId: number): AppAchievement[] |
 
 /** Restores one mapped details entry when it must defer back to Steam's native achievement state. */
 export function clearNativeAchievementDataForApp(appId: number): void {
-  const originalState = originalAchievementStates.get(appId);
-  if (!originalState) return;
+  const appStates = originalAchievementStates.get(appId);
+  if (!appStates) return;
 
-  const currentAchievements = originalState.details.achievements;
-  const marker = currentAchievements && getNativeAchievementMarker(currentAchievements);
-  if (marker?.originalAchievements === originalState.achievements) {
-    originalState.details.achievements = originalState.achievements;
+  for (const [details, achievements] of appStates) {
+    const marker = details.achievements && getNativeAchievementMarker(details.achievements);
+    if (marker?.originalAchievements === achievements) details.achievements = achievements;
   }
   originalAchievementStates.delete(appId);
 }
 
 /** Restores every overridden observable value during plugin teardown. */
 export function clearNativeAchievementData(): void {
-  for (const { details, achievements } of originalAchievementStates.values()) {
-    const marker = details.achievements && getNativeAchievementMarker(details.achievements);
-    if (marker?.originalAchievements === achievements) details.achievements = achievements;
+  for (const appStates of originalAchievementStates.values()) {
+    for (const [details, achievements] of appStates) {
+      const marker = details.achievements && getNativeAchievementMarker(details.achievements);
+      if (marker?.originalAchievements === achievements) details.achievements = achievements;
+    }
   }
 
   originalAchievementStates.clear();

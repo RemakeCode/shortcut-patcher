@@ -16,18 +16,18 @@ import (
 )
 
 const (
-	backendAddress       = "127.0.0.1:48212"
-	deckySettingsDirEnv  = "DECKY_PLUGIN_SETTINGS_DIR"
-	durableStateFileName = "state.json"
+	backendAddress        = "127.0.0.1:48212"
+	durableStateDirectory = ".local/share/game-shortcut-patcher"
+	durableStateFileName  = "state.json"
 )
 
 func main() {
 	logger := log.New(os.Stdout, "[Game Shortcut Patcher][Backend] ", log.LstdFlags)
-	settingsDirectory := os.Getenv(deckySettingsDirEnv)
-	if settingsDirectory == "" {
-		logger.Fatalf("%s is required", deckySettingsDirEnv)
+	homeDirectory, err := os.UserHomeDir()
+	if err != nil {
+		logger.Fatalf("find home directory: %v", err)
 	}
-	stateFile := filepath.Join(settingsDirectory, durableStateFileName)
+	stateFile := filepath.Join(homeDirectory, durableStateDirectory, durableStateFileName)
 
 	listener, err := net.Listen("tcp", backendAddress)
 	if err != nil {

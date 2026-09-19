@@ -14,7 +14,8 @@ import {
   getMappingsSnapshot,
   getPreservedMappingSnapshot
 } from '@/shared/backend-state/state-service';
-import { requestMappedAchievementData } from '@/shared/utils/mapped-achievements';
+import { type MappedAchievementData, requestMappedAchievementData } from '@/shared/utils/mapped-achievements';
+import { createPreservedAppOverview } from '@/shared/utils/mapped-app-overview';
 import {
   clearNativeAchievementDataForApp,
   getNativeAchievementData,
@@ -36,7 +37,10 @@ const APP_OVERVIEW_PATCH_MARKER = Symbol.for('game-shortcut-patcher.get-achievem
 const ROUTE_ACHIEVEMENTS_STORAGE_PREFIX = 'game-shortcut-patcher.route-achievements.';
 const routeAppOverviews = new Map<number, SteamAppOverview>();
 const routeAchievements = new Map<number, AppAchievement[]>();
-const savedAchievementLoads = new Map<number, Promise<AppAchievement[] | undefined>>();
+const savedAchievementLoads = new Map<
+  number,
+  { includeUnlockedAchievements: boolean; request: Promise<MappedAchievementData | undefined> }
+>();
 const persistedRouteAppIds = new Set<number>();
 
 interface PersistedRoutePayload {
@@ -101,30 +105,50 @@ function getRouteAchievements(appId: number): AppAchievement[] | undefined {
   return getPersistedRouteAchievements(appId);
 }
 
-function loadSavedAchievementData(appId: number): Promise<AppAchievement[] | undefined> {
-  const existing = savedAchievementLoads.get(appId);
-  if (existing) return existing;
-
+export function loadSavedAchievementData(appId: number): Promise<AppAchievement[] | undefined> {
   const mapping = getPreservedMappingSnapshot(String(appId));
   if (!mapping || !mapping.saveToSteam || !isMappedNonOwnedApp(appId)) return Promise.resolve(undefined);
 
   const overview = window.appStore.GetAppOverviewByAppID(appId);
   if (!overview || hasPopulatedNativeAchievementData(appId)) return Promise.resolve(undefined);
 
-  const loading = requestMappedAchievementData(appId, getBackendStateSnapshot().state.settings.showUnlockedAchievements)
-    .then((data) => {
-      if (!isMappedNonOwnedApp(appId)) return undefined;
-      const details = window.appDetailsStore.GetAppDetails(appId);
-      if (!details) return undefined;
-      setNativeAchievementRouteData(appId, overview, data.route, {
-        sourceShortcutAppId: mapping.shortcutAppId
-      });
-      setNativeAchievementData(appId, data.details, data.route);
-      return data.route;
-    })
-    .catch((): AppAchievement[] | undefined => undefined);
-  savedAchievementLoads.set(appId, loading);
-  return loading;
+  const settings = getBackendStateSnapshot().state.settings;
+  const existing = savedAchievementLoads.get(appId);
+  let request =
+    existing?.includeUnlockedAchievements === settings.showUnlockedAchievements ? existing.request : undefined;
+
+  if (!request) {
+    const cachedRequest: Promise<MappedAchievementData | undefined> = requestMappedAchievementData(
+      appId,
+      settings.showUnlockedAchievements
+    ).catch((): undefined => {
+      if (savedAchievementLoads.get(appId)?.request === cachedRequest) savedAchievementLoads.delete(appId);
+      return undefined;
+    });
+    request = cachedRequest;
+    savedAchievementLoads.set(appId, {
+      includeUnlockedAchievements: settings.showUnlockedAchievements,
+      request: cachedRequest
+    });
+  }
+
+  return request.then((data) => {
+    const currentMapping = getPreservedMappingSnapshot(String(appId));
+    if (!data || !currentMapping?.saveToSteam || !isMappedNonOwnedApp(appId)) return undefined;
+
+    const currentOverview = window.appStore.GetAppOverviewByAppID(appId);
+    const details = window.appDetailsStore.GetAppDetails(appId);
+    if (!currentOverview || !details) return undefined;
+
+    const routeOverview = settings.showShortcutPlaytime
+      ? createPreservedAppOverview(currentOverview, currentMapping.playtime)
+      : currentOverview;
+    setNativeAchievementRouteData(appId, routeOverview, data.route, {
+      sourceShortcutAppId: currentMapping.shortcutAppId
+    });
+    setNativeAchievementData(appId, data.details, data.route);
+    return data.route;
+  });
 }
 
 /** Limits serialized fallback data to mapped apps that Steam does not consider owned. */

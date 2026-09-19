@@ -34,6 +34,16 @@ export interface MappedStoreMetadata {
   storeCategoryIds: number[];
 }
 
+export function createPreservedAppOverview<T extends SteamAppOverview>(overview: T, playtime: number): T {
+  const preservedOverview = Object.create(
+    Object.getPrototypeOf(overview),
+    Object.getOwnPropertyDescriptors(overview)
+  ) as T;
+  preservedOverview.minutes_playtime_forever = playtime;
+  preservedOverview.minutes_playtime_last_two_weeks = 0;
+  return preservedOverview;
+}
+
 function getStoreItemCache(): NativeStoreItemCache | undefined {
   return (window as unknown as { StoreItemCache?: NativeStoreItemCache }).StoreItemCache;
 }
