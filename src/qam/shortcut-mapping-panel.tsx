@@ -24,7 +24,6 @@ const shortcutMappingPanelStyles = `
     flex-direction: column;
     gap: 16px;
   }
-
 `;
 
 let _pendingAppId: string | null = null;
@@ -93,13 +92,14 @@ const ShortcutMappingPanel: FC = () => {
   return (
     <PanelSection title='Shortcut Mappings'>
       <style>{shortcutMappingPanelStyles}</style>
-      <Field highlightOnFocus={false}
+      <Field
         className='gsp-shortcut-mapping-editor'
+        highlightOnFocus={false}
         description={
           hasAvailableShortcuts ? 'Select from a list of shortcuts to map to Steam' : 'No shortcuts available'
         }
         label={
-          <>
+          <div style={{ flex: 1 }}>
             <Dropdown
               rgOptions={dropdownOptions}
               selectedOption={selectedShortcut?.appid ?? null}
@@ -116,7 +116,7 @@ const ShortcutMappingPanel: FC = () => {
                 onCancel={handleCancel}
               />
             )}
-          </>
+          </div>
         }
       />
 
@@ -159,7 +159,8 @@ const ShortcutMappingPanel: FC = () => {
             />
           </PanelSectionRow>
 
-          <Field highlightOnFocus={false}
+          <Field
+            highlightOnFocus={false}
             label={
               <DialogButtonPrimary
                 onClick={() => {
