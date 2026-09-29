@@ -33,12 +33,16 @@ interface CustomArtworkPatchMarker {
 
 const ARTWORK_SOURCE_MARKER = Symbol.for('game-shortcut-patcher.shortcut-artwork-source');
 const CUSTOM_ARTWORK_PATCH_MARKER = Symbol.for('game-shortcut-patcher.custom-artwork-helper');
+const LOG_PREFIX = '[Game Shortcut Patcher][Shortcut Artwork]';
 const CUSTOM_ARTWORK_HELPERS: CustomArtworkHelperName[] = [
   'GetCustomVerticalCapsuleURLs',
   'GetCustomLandcapeImageURLs',
   'GetCustomHeroImageURLs',
   'GetCustomLogoImageURLs'
 ];
+
+let artworkPatchCleanup: (() => void) | undefined;
+let didWarnArtworkHelpersMissing = false;
 
 function hasCustomArtwork(overview: SteamAppOverview | null | undefined): overview is SteamAppOverview {
   return Boolean(overview && overview.rt_custom_image_mtime > 0);
@@ -104,10 +108,13 @@ function getPatchMarker(helper: CustomArtworkHelper): CustomArtworkPatchMarker |
 }
 
 /**
- * Wraps only Steam's custom-image helpers. Official image resolution is left entirely to Steam,
- * and every wrapper delegates unchanged unless a mapped non-owned shortcut has custom artwork.
+ * Installs the custom-image helper wrappers, retrying on later renders when Steam has not
+ * defined the helpers yet. A cold first load can otherwise skip installation silently and leave
+ * mapped pages resolving official artwork where shortcut custom artwork exists.
  */
-export function installShortcutCustomArtworkPatch(): () => void {
+export function ensureShortcutCustomArtworkPatch(): void {
+  if (artworkPatchCleanup) return;
+
   const appStore = window.appStore as unknown as AppStoreWithCustomArtwork;
   const patchedHelpers: Array<{
     name: CustomArtworkHelperName;
@@ -117,7 +124,13 @@ export function installShortcutCustomArtworkPatch(): () => void {
 
   for (const name of CUSTOM_ARTWORK_HELPERS) {
     const currentHelper = appStore[name];
-    if (typeof currentHelper !== 'function') continue;
+    if (typeof currentHelper !== 'function') {
+      if (!didWarnArtworkHelpersMissing) {
+        didWarnArtworkHelpersMissing = true;
+        console.warn(`${LOG_PREFIX} Steam custom artwork helpers are not ready yet, will retry on next render`);
+      }
+      return;
+    }
 
     const originalHelper = getPatchMarker(currentHelper)?.original ?? currentHelper;
     const patchedHelper: CustomArtworkHelper = function (overview) {
@@ -131,10 +144,23 @@ export function installShortcutCustomArtworkPatch(): () => void {
     appStore[name] = patchedHelper;
     patchedHelpers.push({ name, helper: patchedHelper, original: originalHelper });
   }
+  didWarnArtworkHelpersMissing = false;
 
-  return () => {
+  artworkPatchCleanup = () => {
     for (const { name, helper, original } of patchedHelpers) {
       if (appStore[name] === helper) appStore[name] = original;
     }
+  };
+}
+
+/**
+ * Wraps only Steam's custom-image helpers. Official image resolution is left entirely to Steam,
+ * and every wrapper delegates unchanged unless a mapped non-owned shortcut has custom artwork.
+ */
+export function installShortcutCustomArtworkPatch(): () => void {
+  ensureShortcutCustomArtworkPatch();
+  return () => {
+    artworkPatchCleanup?.();
+    artworkPatchCleanup = undefined;
   };
 }

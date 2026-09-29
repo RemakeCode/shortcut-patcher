@@ -1,5 +1,5 @@
-import { createElement, useEffect, useRef } from 'react';
-import { findModuleDetailsByExport, ModalRoot, showModal } from '@decky/ui';
+import { createElement, useEffect, useRef, useState } from 'react';
+import { findModuleDetailsByExport, Focusable, GamepadButton, ModalRoot, showModal } from '@decky/ui';
 
 const LOG_PREFIX = '[Game Shortcut Patcher][Community Video]';
 const YOUTUBE_PLAYER_MODAL_CLASS = 'gsp-youtube-player-modal';
@@ -14,6 +14,7 @@ const YOUTUBE_PLAYER_MODAL_STYLE = `
 
 interface NativeCommunityVideoInstance {
   props?: {
+    video?: unknown;
     strVideoID?: unknown;
   };
 }
@@ -22,7 +23,7 @@ type NativeCommunityVideoMethod = (this: NativeCommunityVideoInstance, ...args: 
 
 interface NativeCommunityVideoPrototype {
   PlayVideo: NativeCommunityVideoMethod;
-  PauseVideo: (...args: unknown[]) => unknown;
+  PauseVideo: NativeCommunityVideoMethod;
 }
 
 interface NativeCommunityVideoConstructor {
@@ -63,9 +64,70 @@ function isCurrentRouteEligible(): boolean {
 
 function YouTubePlayerModal({ videoId, closeModal }: YouTubePlayerModalProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const sendPlayerCommand = (func: 'pauseVideo' | 'playVideo'): void => {
+    iframeRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*');
+  };
+
+  const togglePlayback = (): void => {
+    const nextState = !isPlaying;
+    sendPlayerCommand(nextState ? 'playVideo' : 'pauseVideo');
+    setIsPlaying(nextState);
+  };
+
+  const toggleFullscreen = async (): Promise<void> => {
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+
+    const ownerDocument = iframe.ownerDocument;
+
+    try {
+      if (ownerDocument.fullscreenElement) await ownerDocument.exitFullscreen();
+      else await iframe.requestFullscreen();
+    } catch (error: unknown) {
+      console.warn(`${LOG_PREFIX} fullscreen request failed`, error);
+    }
+  };
+
+  const exitFullscreenIfActive = async (): Promise<boolean> => {
+    const ownerDocument = iframeRef.current?.ownerDocument ?? document;
+    if (!ownerDocument.fullscreenElement) return false;
+
+    try {
+      await ownerDocument.exitFullscreen();
+    } catch (error: unknown) {
+      console.warn(`${LOG_PREFIX} fullscreen exit failed`, error);
+    }
+    return true;
+  };
+
+  const handleModalCancel = (): void => {
+    const ownerDocument = iframeRef.current?.ownerDocument ?? document;
+    if (ownerDocument.fullscreenElement) {
+      void exitFullscreenIfActive();
+      return;
+    }
+    closeModal();
+  };
+
+  useEffect(() => {
+    const ownerDocument = iframeRef.current?.ownerDocument ?? document;
+    const handleFullscreenChange = (): void => {
+      setIsFullscreen(Boolean(ownerDocument.fullscreenElement));
+    };
+
+    handleFullscreenChange();
+    ownerDocument.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => ownerDocument.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
 
   useEffect(
     () => () => {
+      const ownerDocument = iframeRef.current?.ownerDocument ?? document;
+      if (ownerDocument.fullscreenElement) void ownerDocument.exitFullscreen().catch((): void => undefined);
+
       const iframe = iframeRef.current;
       if (!iframe) return;
 
@@ -79,7 +141,8 @@ function YouTubePlayerModal({ videoId, closeModal }: YouTubePlayerModalProps) {
     ModalRoot,
     {
       closeModal,
-      onCancel: closeModal,
+      onCancel: handleModalCancel,
+      onEscKeypress: handleModalCancel,
       bAllowFullSize: true,
       className: YOUTUBE_PLAYER_MODAL_CLASS
     },
@@ -97,7 +160,7 @@ function YouTubePlayerModal({ videoId, closeModal }: YouTubePlayerModalProps) {
       },
       createElement('iframe', {
         ref: iframeRef,
-        src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?autoplay=1&controls=1&rel=0&playsinline=1`,
+        src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?autoplay=1&controls=1&enablejsapi=1&rel=0&playsinline=1`,
         title: 'YouTube video player',
         referrerPolicy: 'origin',
         allow: 'autoplay; fullscreen; picture-in-picture',
@@ -108,6 +171,35 @@ function YouTubePlayerModal({ videoId, closeModal }: YouTubePlayerModalProps) {
           height: '100%',
           border: 0,
           background: '#000'
+        }
+      }),
+      createElement(Focusable, {
+        children: null,
+        noFocusRing: true,
+        preferredFocus: true,
+        onActivate: togglePlayback,
+        onSecondaryButton: (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          void toggleFullscreen();
+        },
+        onCancelButton: (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          handleModalCancel();
+        },
+        onOKActionDescription: 'Play/Pause',
+        onCancelActionDescription: isFullscreen ? 'Exit Fullscreen' : 'Close',
+        actionDescriptionMap: {
+          [GamepadButton.SECONDARY]: 'Fullscreen',
+          [GamepadButton.CANCEL]: isFullscreen ? 'Exit Fullscreen' : 'Close'
+        },
+        style: {
+          position: 'absolute',
+          width: 1,
+          height: 1,
+          opacity: 0,
+          pointerEvents: 'none'
         }
       })
     )
@@ -172,7 +264,7 @@ export function installCommunityVideoPatch(appId: number): () => void {
     const patchedPlayVideo: NativeCommunityVideoMethod = function (...args) {
       if (!this || !isCurrentRouteEligible()) return callOriginalPlayVideo(this, args);
 
-      const videoId = this.props?.strVideoID;
+      const videoId = this.props?.video ?? this.props?.strVideoID;
       const normalizedVideoId = typeof videoId === 'string' ? videoId.trim() : '';
       if (!normalizedVideoId) return callOriginalPlayVideo(this, args);
 
