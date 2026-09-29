@@ -9,7 +9,8 @@
 import type { AppAchievement } from '@decky/ui/dist/globals/steam-client/App';
 import type { Screenshot } from '@decky/ui/dist/globals/steam-client/Screenshots';
 import { findModuleExport } from '@decky/ui';
-import { isMappingCurrent } from '@/shared/backend-state/state-service';
+import { getPreservedMappingSnapshot, isMappingCurrent } from '@/shared/backend-state/state-service';
+import { hasPopulatedNativeAchievementData } from '@/tabs/your-stuff-tab/achievement-store-patch';
 
 const LOG_PREFIX = '[Game Shortcut Patcher][Activity Patch]';
 const USER_NEWS_PATCH_MARKER = Symbol.for('game-shortcut-patcher.activity-user-news-patch');
@@ -24,11 +25,14 @@ interface ActivityRegistrationInput {
   shortcutAppId: number;
   mappedAppId: number;
   achievements: AppAchievement[];
+  preservedEntry?: boolean;
 }
 
 interface ActivityRegistration extends ActivityRegistrationInput {
   token: symbol;
   syntheticSessionKey: string;
+  injectedNewsEventKeys: Set<string>;
+  injectedAchievementDisplayIds: Set<string>;
 }
 
 interface NativeRequestBody {
@@ -251,10 +255,17 @@ let nativeGameRecordingService: NativeGameRecordingService | undefined;
 let nativeActivityStore: NativeActivityStore | undefined;
 let nativeAppDetailsCache: NativeAppDetailsCache | undefined;
 const activityRefreshTokens = new Map<number, symbol>();
+const pendingActivityRefreshes = new Map<number, ActivityRegistration>();
 const partnerEventHistoryPatches = new Map<RouterHistory, RouterHistoryPatch>();
 
 function isMappedRegistrationCurrent(registration: ActivityRegistration): boolean {
   if (activeRegistrations.get(registration.mappedAppId)?.token !== registration.token) return false;
+  if (registration.preservedEntry) {
+    if (hasPopulatedNativeAchievementData(registration.mappedAppId)) return false;
+    const mapping = getPreservedMappingSnapshot(String(registration.mappedAppId));
+    return mapping?.shortcutAppId === String(registration.shortcutAppId);
+  }
+
   return isMappingCurrent(registration.shortcutAppId, registration.mappedAppId);
 }
 
@@ -354,6 +365,10 @@ function isInsideRequestRange(achievement: AppAchievement, request: NativeUserNe
   return true;
 }
 
+function getNewsEventKey(event: NativeNewsEvent): string {
+  return `${event.eventtype()}|${event.gameid()}|${event.eventtime()}|${[...event.achievement_names()].sort().join(',')}`;
+}
+
 function getImageFilename(imageUrl: string): string {
   return imageUrl.split('/').pop() ?? '';
 }
@@ -400,20 +415,25 @@ function mergeAchievementEvents(
   for (const achievement of eligibleAchievements) {
     const eventAlreadyExists = body
       .news()
-      .some((event) => event.eventtype() === 2 && event.achievement_names().includes(achievement.strID));
+      .some(
+        (event) =>
+          event.eventtype() === 2 &&
+          event.gameid() === String(registration.mappedAppId) &&
+          event.achievement_names().includes(achievement.strID)
+      );
 
     if (!eventAlreadyExists) {
-      body.add_news(
-        NewsEvent.fromObject({
-          eventtype: 2,
-          eventtime: achievement.rtUnlocked,
-          steamid_actor: actorSteamId,
-          steamid_target: '0',
-          gameid: String(registration.mappedAppId),
-          achievement_names: [achievement.strID],
-          appids: []
-        })
-      );
+      const event = NewsEvent.fromObject({
+        eventtype: 2,
+        eventtime: achievement.rtUnlocked,
+        steamid_actor: actorSteamId,
+        steamid_target: '0',
+        gameid: String(registration.mappedAppId),
+        achievement_names: [achievement.strID],
+        appids: []
+      });
+      body.add_news(event);
+      registration.injectedNewsEventKeys.add(getNewsEventKey(event));
     }
   }
 
@@ -448,6 +468,7 @@ function mergeAchievementEvents(
         unlocked_pct: achievement.flAchieved
       })
     );
+    registration.injectedAchievementDisplayIds.add(achievement.strID);
   }
 }
 
@@ -566,20 +587,14 @@ function encodeBinary(bytes: Uint8Array): string {
 }
 
 function getRetainedUserNewsCache(appActivity: NativeAppActivity, registration: ActivityRegistration): string[] {
-  const achievementIds = new Set(registration.achievements.map((achievement) => achievement.strID));
   return appActivity.m_rgCachedUserNewsEvents
-    .filter(
-      (event) =>
-        event.eventtype() !== 2 ||
-        event.gameid() !== String(registration.mappedAppId) ||
-        !event.achievement_names().some((achievementId) => achievementIds.has(achievementId))
-    )
+    .filter((event) => !registration.injectedNewsEventKeys.has(getNewsEventKey(event)))
     .map((event) => encodeBinary(event.serializeBinary()));
 }
 
 function getRetainedAchievementMapCache(appActivity: NativeAppActivity, registration: ActivityRegistration): string {
   const originalCache = appActivity.GetAchievementMapCache();
-  const achievementIds = new Set(registration.achievements.map((achievement) => achievement.strID));
+  const achievementIds = registration.injectedAchievementDisplayIds;
   if (achievementIds.size === 0) return originalCache;
 
   try {
@@ -611,7 +626,20 @@ function refreshMappedActivity(registration: ActivityRegistration): void {
   if (!activityStore) return;
 
   const appId = registration.mappedAppId;
-  if (activityRefreshTokens.has(appId)) return;
+  if (activityRefreshTokens.has(appId)) {
+    const pending = pendingActivityRefreshes.get(appId);
+    if (pending) {
+      registration.injectedNewsEventKeys.forEach((key) => pending.injectedNewsEventKeys.add(key));
+      registration.injectedAchievementDisplayIds.forEach((id) => pending.injectedAchievementDisplayIds.add(id));
+    } else {
+      pendingActivityRefreshes.set(appId, {
+        ...registration,
+        injectedNewsEventKeys: new Set(registration.injectedNewsEventKeys),
+        injectedAchievementDisplayIds: new Set(registration.injectedAchievementDisplayIds)
+      });
+    }
+    return;
+  }
 
   const refreshToken = Symbol(`activity-refresh-${appId}`);
   const appActivity = activityStore.m_mapAppActivity.get(appId);
@@ -655,7 +683,13 @@ function refreshMappedActivity(registration: ActivityRegistration): void {
       console.warn(`${LOG_PREFIX} failed to restore refreshed Activity`, error);
     })
     .finally(() => {
-      if (activityRefreshTokens.get(appId) === refreshToken) activityRefreshTokens.delete(appId);
+      if (activityRefreshTokens.get(appId) !== refreshToken) return;
+      activityRefreshTokens.delete(appId);
+      const pending = pendingActivityRefreshes.get(appId);
+      if (pending) {
+        pendingActivityRefreshes.delete(appId);
+        refreshMappedActivity(pending);
+      }
     });
 }
 
@@ -781,7 +815,7 @@ function populateSyntheticPostGameSession(
 }
 
 function prepareSyntheticPostGameSummary(registration: ActivityRegistration): void {
-  if (!nativePostGameStore) return;
+  if (registration.preservedEntry || !nativePostGameStore) return;
 
   const store = nativePostGameStore;
   const appData = store.GetOrCreateAppData(registration.syntheticSessionKey);
@@ -809,7 +843,7 @@ function prepareSyntheticPostGameSummary(registration: ActivityRegistration): vo
 }
 
 function clearSyntheticPostGameSummary(registration: ActivityRegistration): void {
-  if (!nativePostGameStore) return;
+  if (registration.preservedEntry || !nativePostGameStore) return;
   const appData = nativePostGameStore.GetOrCreateAppData(registration.syntheticSessionKey);
   appData.m_session.ClearSessionEvents();
   appData.m_postGameSummary = null;
@@ -821,7 +855,9 @@ export function registerNativeActivity(input: ActivityRegistrationInput): () => 
   const registration: ActivityRegistration = {
     ...input,
     token: Symbol(`activity-${input.shortcutAppId}-${input.mappedAppId}`),
-    syntheticSessionKey: `game-shortcut-patcher.activity.${input.shortcutAppId}.${input.mappedAppId}`
+    syntheticSessionKey: `game-shortcut-patcher.activity.${input.shortcutAppId}.${input.mappedAppId}`,
+    injectedNewsEventKeys: new Set(),
+    injectedAchievementDisplayIds: new Set()
   };
 
   const priorRegistration = activeRegistrations.get(input.mappedAppId);
@@ -893,7 +929,7 @@ export function installActivityPatch(): () => void {
     const patchedGetMethod: GetPostGameSummaryMethod = function (appId) {
       const numericAppId = Number(appId);
       const registration = Number.isSafeInteger(numericAppId) ? activeRegistrations.get(numericAppId) : undefined;
-      return registration && isMappedRegistrationCurrent(registration)
+      return registration && !registration.preservedEntry && isMappedRegistrationCurrent(registration)
         ? originalGetMethod.call(store, registration.syntheticSessionKey)
         : originalGetMethod.call(store, appId);
     };
@@ -912,9 +948,11 @@ export function installActivityPatch(): () => void {
 
   return () => {
     restorePartnerEventHistoryPatches();
-    for (const registration of activeRegistrations.values()) clearSyntheticPostGameSummary(registration);
+    for (const registration of activeRegistrations.values()) {
+      clearSyntheticPostGameSummary(registration);
+      refreshMappedActivity(registration);
+    }
     activeRegistrations.clear();
-    activityRefreshTokens.clear();
     for (const cleanup of cleanupCallbacks.reverse()) cleanup();
     nativePostGameStore = undefined;
     nativeGameRecordingService = undefined;

@@ -40,8 +40,9 @@ export function createPreservedAppOverview<T extends SteamAppOverview>(overview:
     Object.getPrototypeOf(overview),
     Object.getOwnPropertyDescriptors(overview)
   ) as T;
-  preservedOverview.minutes_playtime_forever = playtime;
-  preservedOverview.minutes_playtime_last_two_weeks = 0;
+  if (Number.isSafeInteger(playtime) && playtime > 0 && !(overview.minutes_playtime_forever > 0)) {
+    preservedOverview.minutes_playtime_forever = playtime;
+  }
   return preservedOverview;
 }
 

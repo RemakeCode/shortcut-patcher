@@ -37,6 +37,8 @@ const APP_OVERVIEW_PATCH_MARKER = Symbol.for('game-shortcut-patcher.get-achievem
 const ROUTE_ACHIEVEMENTS_STORAGE_PREFIX = 'game-shortcut-patcher.route-achievements.';
 const routeAppOverviews = new Map<number, SteamAppOverview>();
 const routeAchievements = new Map<number, AppAchievement[]>();
+const routeOverviewSources = new Map<number, string>();
+const routeAchievementSources = new Map<number, string>();
 const savedAchievementLoads = new Map<
   number,
   { includeUnlockedAchievements: boolean; request: Promise<MappedAchievementData | undefined> }
@@ -98,7 +100,20 @@ function getPatchMarker(
 }
 
 function getRouteAchievements(appId: number): AppAchievement[] | undefined {
-  if (getNativeAchievementData(appId) && isMappedNonOwnedApp(appId)) {
+  clearInactiveRouteData(appId);
+  if (hasPopulatedNativeAchievementData(appId)) {
+    if (routeAchievements.has(appId)) {
+      const overview = routeAppOverviews.get(appId);
+      const sourceShortcutAppId = routeOverviewSources.get(appId);
+      clearNativeAchievementRouteData(appId);
+      if (overview && sourceShortcutAppId && isSelectedSource(appId, sourceShortcutAppId)) {
+        setNativeAchievementRouteOverview(appId, overview, sourceShortcutAppId);
+      }
+    }
+    return undefined;
+  }
+
+  if (getNativeAchievementData(appId) && isMappedFallbackEligible(appId)) {
     return routeAchievements.get(appId) ?? getNativeAchievementRouteData(appId);
   }
 
@@ -107,7 +122,7 @@ function getRouteAchievements(appId: number): AppAchievement[] | undefined {
 
 export function loadSavedAchievementData(appId: number): Promise<AppAchievement[] | undefined> {
   const mapping = getPreservedMappingSnapshot(String(appId));
-  if (!mapping || !mapping.saveToSteam || !isMappedNonOwnedApp(appId)) return Promise.resolve(undefined);
+  if (!mapping || !isMappedFallbackEligible(appId)) return Promise.resolve(undefined);
 
   const overview = window.appStore.GetAppOverviewByAppID(appId);
   if (!overview || hasPopulatedNativeAchievementData(appId)) return Promise.resolve(undefined);
@@ -134,11 +149,13 @@ export function loadSavedAchievementData(appId: number): Promise<AppAchievement[
 
   return request.then((data) => {
     const currentMapping = getPreservedMappingSnapshot(String(appId));
-    if (!data || !currentMapping?.saveToSteam || !isMappedNonOwnedApp(appId)) return undefined;
+    if (!data || !currentMapping || !isMappedFallbackEligible(appId) || hasPopulatedNativeAchievementData(appId)) {
+      return undefined;
+    }
 
     const currentOverview = window.appStore.GetAppOverviewByAppID(appId);
     const details = window.appDetailsStore.GetAppDetails(appId);
-    if (!currentOverview || !details) return undefined;
+    if (!currentOverview || details?.unAppID !== appId) return undefined;
 
     const routeOverview = settings.showShortcutPlaytime
       ? createPreservedAppOverview(currentOverview, currentMapping.playtime)
@@ -146,27 +163,26 @@ export function loadSavedAchievementData(appId: number): Promise<AppAchievement[
     setNativeAchievementRouteData(appId, routeOverview, data.route, {
       sourceShortcutAppId: currentMapping.shortcutAppId
     });
-    setNativeAchievementData(appId, data.details, data.route);
+    setNativeAchievementData(appId, data.details, data.route, currentMapping.shortcutAppId);
     return data.route;
   });
 }
 
-/** Limits serialized fallback data to mapped apps that Steam does not consider owned. */
-function isMappedNonOwnedApp(appId: number): boolean {
+/** Keeps the active-shortcut gate while allowing explicitly preserved mappings regardless of Steam ownership. */
+function isMappedFallbackEligible(appId: number): boolean {
   try {
     if (!getBackendStateSnapshot().state) return false;
-    const details = window.appDetailsStore.GetAppDetails(appId);
-    if (details?.bIsSubscribedTo) return false;
+    if (getPreservedMappingSnapshot(String(appId))) return true;
 
-    return getMappingsSnapshot().some((mapping) => {
+    const details = window.appDetailsStore.GetAppDetails(appId);
+    const activeShortcut = getMappingsSnapshot().some((mapping) => {
       if (Number(mapping.steamAppId) !== appId) return false;
       const sourceOverview = window.appStore.GetAppOverviewByAppID(Number(mapping.shortcutAppId)) as {
         BIsShortcut?: () => boolean;
       } | null;
-      if (sourceOverview?.BIsShortcut?.()) return true;
-      const record = getPreservedMappingSnapshot(String(appId));
-      return record?.shortcutAppId === mapping.shortcutAppId && record.saveToSteam;
+      return sourceOverview?.BIsShortcut?.() ?? false;
     });
+    return activeShortcut && details?.bIsSubscribedTo !== true;
   } catch {
     return false;
   }
@@ -174,7 +190,7 @@ function isMappedNonOwnedApp(appId: number): boolean {
 
 /** Reads the final adapted payload written by another same-origin Steam CEF context. */
 function getPersistedRouteAchievements(appId: number): AppAchievement[] | undefined {
-  if (!isMappedNonOwnedApp(appId)) return undefined;
+  if (!isMappedFallbackEligible(appId) || hasPopulatedNativeAchievementData(appId)) return undefined;
 
   try {
     const rawPayload = localStorage.getItem(`${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`);
@@ -201,7 +217,7 @@ function persistRouteAchievements(
   achievements: AppAchievement[],
   context?: { sourceShortcutAppId: string }
 ): void {
-  if (!context || !isMappedNonOwnedApp(appId) || !isSelectedSource(appId, context.sourceShortcutAppId)) return;
+  if (!context || !isMappedFallbackEligible(appId) || !isSelectedSource(appId, context.sourceShortcutAppId)) return;
   try {
     const payload: PersistedRoutePayload = {
       sourceShortcutAppId: context.sourceShortcutAppId,
@@ -220,11 +236,26 @@ function isSelectedSource(appId: number, sourceShortcutAppId: string): boolean {
     (candidate) => Number(candidate.steamAppId) === appId && candidate.shortcutAppId === sourceShortcutAppId
   );
   if (!mapping) return false;
-  const sourceOverview = window.appStore.GetAppOverviewByAppID(Number(sourceShortcutAppId)) as {
+  if (getPreservedMappingSnapshot(String(appId))?.shortcutAppId === sourceShortcutAppId) return true;
+
+  const sourceAppId = Number(sourceShortcutAppId);
+  if (sourceAppId === appId) return false;
+  const currentLookup = window.appStore.GetAppOverviewByAppID;
+  const sourceLookup =
+    (currentLookup as typeof currentLookup & { [key: symbol]: AppOverviewPatchMarker | undefined })[
+      APP_OVERVIEW_PATCH_MARKER
+    ]?.original ?? currentLookup;
+  const sourceOverview = sourceLookup.call(window.appStore, sourceAppId) as {
     BIsShortcut?: () => boolean;
   } | null;
-  if (sourceOverview?.BIsShortcut?.()) return true;
-  return getPreservedMappingSnapshot(String(appId))?.shortcutAppId === sourceShortcutAppId;
+  return sourceOverview?.BIsShortcut?.() ?? false;
+}
+
+function clearInactiveRouteData(appId: number): void {
+  const sourceShortcutAppId = routeOverviewSources.get(appId) ?? routeAchievementSources.get(appId);
+  if (sourceShortcutAppId && !isSelectedSource(appId, sourceShortcutAppId)) {
+    clearNativeAchievementRouteData(appId, sourceShortcutAppId);
+  }
 }
 
 /**
@@ -385,8 +416,14 @@ function restoreAchievementPageCaches(): void {
 }
 
 /** Registers the mapped overview used by native navigation before achievement data is available. */
-export function setNativeAchievementRouteOverview(appId: number, overview: SteamAppOverview): void {
+export function setNativeAchievementRouteOverview(
+  appId: number,
+  overview: SteamAppOverview,
+  sourceShortcutAppId?: string
+): void {
   routeAppOverviews.set(appId, overview);
+  if (sourceShortcutAppId) routeOverviewSources.set(appId, sourceShortcutAppId);
+  else routeOverviewSources.delete(appId);
 }
 
 /** Registers the final overview and achievement snapshot for summary and full-route consumers. */
@@ -396,18 +433,34 @@ export function setNativeAchievementRouteData(
   achievements: AppAchievement[],
   context?: { sourceShortcutAppId: string }
 ): void {
-  setNativeAchievementRouteOverview(appId, overview);
+  setNativeAchievementRouteOverview(appId, overview, context?.sourceShortcutAppId);
   routeAchievements.set(appId, achievements);
+  if (context?.sourceShortcutAppId) routeAchievementSources.set(appId, context.sourceShortcutAppId);
+  else routeAchievementSources.delete(appId);
   persistRouteAchievements(appId, achievements, context);
   setAchievementPageCache(appId, achievements);
 }
 
-/** Removes a public fallback so an owned app can return to Steam's authoritative route data. */
-export function clearNativeAchievementRouteData(appId: number): void {
+/** Removes a public fallback so Steam can return to its native route data. */
+export function clearNativeAchievementRouteData(appId: number, expectedSourceShortcutAppId?: string): void {
+  if (expectedSourceShortcutAppId !== undefined) {
+    const overviewSource = routeOverviewSources.get(appId);
+    const achievementSource = routeAchievementSources.get(appId);
+    if (
+      (overviewSource !== undefined && overviewSource !== expectedSourceShortcutAppId) ||
+      (achievementSource !== undefined && achievementSource !== expectedSourceShortcutAppId) ||
+      (overviewSource !== expectedSourceShortcutAppId && achievementSource !== expectedSourceShortcutAppId)
+    ) {
+      return;
+    }
+  }
+
   routeAppOverviews.delete(appId);
+  routeOverviewSources.delete(appId);
   routeAchievements.delete(appId);
+  routeAchievementSources.delete(appId);
   savedAchievementLoads.delete(appId);
-  clearNativeAchievementDataForApp(appId);
+  clearNativeAchievementDataForApp(appId, expectedSourceShortcutAppId);
 
   const originalCache = originalAchievementPageCaches.get(appId);
   if (originalCache) {
@@ -416,7 +469,12 @@ export function clearNativeAchievementRouteData(appId: number): void {
   }
 
   try {
-    localStorage.removeItem(`${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`);
+    const storageKey = `${ROUTE_ACHIEVEMENTS_STORAGE_PREFIX}${appId}`;
+    const stored = localStorage.getItem(storageKey);
+    const payload = stored ? (JSON.parse(stored) as Partial<PersistedRoutePayload>) : undefined;
+    if (expectedSourceShortcutAppId === undefined || payload?.sourceShortcutAppId === expectedSourceShortcutAppId) {
+      localStorage.removeItem(storageKey);
+    }
   } catch {
     // Storage can be unavailable in a secondary Steam CEF context.
   }
@@ -425,7 +483,7 @@ export function clearNativeAchievementRouteData(appId: number): void {
 
 /**
  * Installs shortcut-aware SteamClient/appStore interception and returns its complete cleanup.
- * Unmapped and owned apps always delegate to Steam's original methods.
+ * Unmapped apps and apps with populated native achievements delegate to Steam's original methods.
  */
 export function installAchievementRoutePatch(): () => void {
   const apps = SteamClient.Apps;
@@ -460,6 +518,7 @@ export function installAchievementRoutePatch(): () => void {
   });
 
   const patchedOverviewMethod = function (appId: number): SteamAppOverview | null {
+    clearInactiveRouteData(appId);
     return routeAppOverviews.get(appId) ?? originalOverviewMethod.call(appStore, appId);
   };
 
@@ -479,6 +538,8 @@ export function installAchievementRoutePatch(): () => void {
     }
     routeAppOverviews.clear();
     routeAchievements.clear();
+    routeOverviewSources.clear();
+    routeAchievementSources.clear();
     savedAchievementLoads.clear();
     restoreAchievementPageCaches();
     for (const appId of persistedRouteAppIds) {

@@ -14,6 +14,7 @@ interface AppDetailsStoreWithDetails {
 interface NativeAchievementMarker {
   originalAchievements: AppDetails['achievements'];
   routeAchievements?: AppAchievement[];
+  sourceShortcutAppId?: string;
 }
 
 const NATIVE_ACHIEVEMENT_MARKER = Symbol.for('game-shortcut-patcher.native-achievements');
@@ -42,7 +43,8 @@ export function hasPopulatedNativeAchievementData(appId: number): boolean {
 export function setNativeAchievementData(
   appId: number,
   achievements: AppDetails['achievements'],
-  routeAchievements: AppAchievement[]
+  routeAchievements: AppAchievement[],
+  sourceShortcutAppId?: string
 ): void {
   const appDetailsStore = window.appDetailsStore as unknown as AppDetailsStoreWithDetails;
   const details = appDetailsStore.GetAppDetails(appId);
@@ -62,7 +64,7 @@ export function setNativeAchievementData(
   Object.defineProperty(installedAchievements, NATIVE_ACHIEVEMENT_MARKER, {
     configurable: false,
     enumerable: false,
-    value: { originalAchievements, routeAchievements },
+    value: { originalAchievements, routeAchievements, sourceShortcutAppId },
     writable: false
   });
   details.achievements = installedAchievements;
@@ -83,15 +85,21 @@ export function getNativeAchievementRouteData(appId: number): AppAchievement[] |
 }
 
 /** Restores one mapped details entry when it must defer back to Steam's native achievement state. */
-export function clearNativeAchievementDataForApp(appId: number): void {
+export function clearNativeAchievementDataForApp(appId: number, expectedSourceShortcutAppId?: string): void {
   const appStates = originalAchievementStates.get(appId);
   if (!appStates) return;
 
   for (const [details, achievements] of appStates) {
     const marker = details.achievements && getNativeAchievementMarker(details.achievements);
-    if (marker?.originalAchievements === achievements) details.achievements = achievements;
+    if (
+      marker?.originalAchievements === achievements &&
+      (expectedSourceShortcutAppId === undefined || marker.sourceShortcutAppId === expectedSourceShortcutAppId)
+    ) {
+      details.achievements = achievements;
+      appStates.delete(details);
+    }
   }
-  originalAchievementStates.delete(appId);
+  if (appStates.size === 0) originalAchievementStates.delete(appId);
 }
 
 /** Restores every overridden observable value during plugin teardown. */
