@@ -6,11 +6,9 @@ import {
   DialogButton,
   DialogControlsSection,
   Field,
-  Focusable,
   PanelSection,
   showModal
 } from '@decky/ui';
-import { FiTrash2 } from 'react-icons/fi';
 import { patchMapping, removeMapping, type ShortcutMapping } from '@/shared/backend-state/state-service';
 import { useBackendState } from '@/shared/hooks/useBackendState';
 import { useShortcutMappings } from '@/shared/hooks/useShortcutMappings';
@@ -35,23 +33,10 @@ const styles = `
   .gsp-mappings-item {
     border-radius: var(--round-radius-size);
   }
-
-  .gsp-remove-mapping-button {
+  .gsp-mappings-actions {
     display: flex;
-    width: 32px;
-    min-width: 32px;
-    height: 32px;
-    min-height: 32px;
     align-items: center;
-    justify-content: center;
-    color: var(--text-muted);
-    border-radius: 4px;
-    cursor: pointer;
-  }
-
-  .gsp-remove-mapping-button-focused {
-    color: white;
-    background: rgba(255, 255, 255, 0.18);
+    gap: 8px;
   }
 `;
 
@@ -59,9 +44,16 @@ interface MappingConfirmationMessage {
   title: string;
   description: string;
   confirmLabel: string;
+  destructive?: boolean;
 }
 
 const mappingConfirmationMessages = {
+  preserveSavedRecord: (name: string): MappingConfirmationMessage => ({
+    title: 'Preserve Steam Page?',
+    description: `This creates a managed Steam record for ${name} to preserve its native library page after Steam refreshes. The mapping and saved playtime remain available.`,
+    confirmLabel: 'Preserve Page',
+    destructive: false
+  }),
   removeLiveMapping: (name: string): MappingConfirmationMessage => ({
     title: 'Remove mapping?',
     description: `This will remove the mapping for ${name} and its currently saved playtime value. The shortcut will remain in Steam. If you map it again later, opening and closing the shortcut will allow its current lifetime playtime to be saved again.`,
@@ -80,9 +72,9 @@ const mappingConfirmationMessages = {
     confirmLabel: 'Remove record and mapping'
   }),
   removeSavedRecord: (name: string): MappingConfirmationMessage => ({
-    title: 'Remove saved Steam record?',
-    description: `This removes the plugin-managed Steam record for ${name} but keeps the mapping and its saved playtime data. You can preserve the mapping again later.`,
-    confirmLabel: 'Remove from Steam'
+    title: 'Unpreserve Steam Page?',
+    description: `This removes the preserved Steam page for ${name} after Steam refreshes. The mapping and saved playtime remain available, so you can preserve the page again later.`,
+    confirmLabel: 'Unpreserve Page'
   })
 } as const;
 
@@ -94,7 +86,7 @@ function showMappingConfirmation(message: MappingConfirmationMessage, onConfirm:
       strDescription={message.description}
       strOKButtonText={message.confirmLabel}
       strCancelButtonText='Cancel'
-      bDestructiveWarning
+      bDestructiveWarning={message.destructive ?? true}
       onCancel={closeModal}
       onOK={() => {
         closeModal();
@@ -120,7 +112,7 @@ const Mappings: FC = () => {
     try {
       await patchMapping(mapping.shortcutAppId, { playtime: mapping.playtime, saveToSteam: true });
     } catch (addError: unknown) {
-      setError(addError instanceof Error ? addError.message : 'The mapping could not be added to Steam.');
+      setError(addError instanceof Error ? addError.message : 'The Steam page could not be preserved.');
     } finally {
       setBusyKey(undefined);
     }
@@ -133,7 +125,7 @@ const Mappings: FC = () => {
     try {
       await patchMapping(mapping.shortcutAppId, { saveToSteam: false });
     } catch (removeError: unknown) {
-      setError(removeError instanceof Error ? removeError.message : 'The mapping could not be removed from Steam.');
+      setError(removeError instanceof Error ? removeError.message : 'The preserved Steam page could not be removed.');
     } finally {
       setBusyKey(undefined);
     }
@@ -172,7 +164,7 @@ const Mappings: FC = () => {
               label='Manage mappings'
               description={
                 !error
-                  ? 'Mappings remain available after their Steam shortcuts disappear. Add one to Steam when you want its native page preserved.'
+                  ? "Mappings remain available after their Steam shortcuts disappear. Preserve a game's native Steam page to keep it in your library."
                   : 'Mapping operation needs attention'
               }
             />
@@ -206,43 +198,38 @@ const Mappings: FC = () => {
               return (
                 <DialogControlsSection key={key}>
                   <Field label={mapping.name} description={status} className='gsp-mappings-item'>
-                    <Focusable
-                      className='gsp-remove-mapping-button'
-                      focusClassName='gsp-remove-mapping-button-focused'
-                      role='button'
-                      noFocusRing
-                      aria-label={`Remove mapping for ${mapping.name}`}
-                      onActivate={() => !isBusy && confirmRemoveMapping(mapping, sourcePresent)}
-                      onClick={() => !isBusy && confirmRemoveMapping(mapping, sourcePresent)}
-                    >
-                      <FiTrash2 aria-hidden size={18} />
-                    </Focusable>
+                    <div className='gsp-mappings-actions'>
+                      {canAdd && (
+                        <DialogButton
+                          disabled={isBusy}
+                          onClick={() =>
+                            showMappingConfirmation(
+                              mappingConfirmationMessages.preserveSavedRecord(mapping.name),
+                              async () => handleAdd(mapping)
+                            )
+                          }
+                        >
+                          {isBusy ? 'Working…' : 'Preserve'}
+                        </DialogButton>
+                      )}
+                      {canRemove && (
+                        <DialogButton
+                          disabled={isBusy}
+                          onClick={() =>
+                            showMappingConfirmation(
+                              mappingConfirmationMessages.removeSavedRecord(mapping.name),
+                              async () => handleRemoveSavedRecord(mapping)
+                            )
+                          }
+                        >
+                          {isBusy ? 'Working…' : 'Unpreserve'}
+                        </DialogButton>
+                      )}
+                      <DialogButton disabled={isBusy} onClick={() => confirmRemoveMapping(mapping, sourcePresent)}>
+                        Remove
+                      </DialogButton>
+                    </div>
                   </Field>
-                  {canAdd && (
-                    <Field label='Preserve in Steam' description='Create a managed Steam record for this mapping.'>
-                      <DialogButton disabled={isBusy} onClick={() => void handleAdd(mapping)}>
-                        {isBusy ? 'Working…' : 'Add to Steam'}
-                      </DialogButton>
-                    </Field>
-                  )}
-                  {canRemove && (
-                    <Field
-                      label='Remove from Steam'
-                      description='Remove the managed Steam record but keep this mapping.'
-                    >
-                      <DialogButton
-                        disabled={isBusy}
-                        onClick={() =>
-                          showMappingConfirmation(
-                            mappingConfirmationMessages.removeSavedRecord(mapping.name),
-                            async () => handleRemoveSavedRecord(mapping)
-                          )
-                        }
-                      >
-                        {isBusy ? 'Working…' : 'Remove from Steam'}
-                      </DialogButton>
-                    </Field>
-                  )}
                 </DialogControlsSection>
               );
             })}
