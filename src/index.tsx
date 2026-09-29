@@ -8,10 +8,9 @@ import {
   hydrateBackendState,
   subscribeBackendState
 } from '@/shared/backend-state/state-service';
-import { installShortcutCustomArtworkPatch } from '@/shared/shortcut-custom-artwork';
 import { installShortcutPlaytime } from '@/shared/shortcut-playtime';
-import { installAppDetailsPatch } from '@/tabs/app-details-patch';
 import { installActivityPatch } from '@/tabs/activity-tab/activity-patch';
+import { installNativeTabsDataPatch } from '@/tabs/native-tabs-data-patch';
 import { installAchievementRoutePatch } from '@/tabs/your-stuff-tab/achievement-route-patch';
 import { clearNativeAchievementData } from '@/tabs/your-stuff-tab/achievement-store-patch';
 
@@ -25,19 +24,19 @@ export default definePlugin(() => {
   routerHook.addRoute(MAPPINGS_ROUTE, Mappings);
 
   const installMappingPatchesWhenReady = () => {
-    if (dismounted || uninstallMappingPatches || !getBackendStateSnapshot().state) return;
+    if (dismounted) return;
 
-    // These patches synchronously read the hydrated mapping registry. The shortcut's
-    // page-level route and launch identity remain unchanged.
-    const cleanup = [
-      installShortcutPlaytime(),
-      installAppDetailsPatch(),
-      installShortcutCustomArtworkPatch(),
-      installAchievementRoutePatch(),
-      installActivityPatch()
-    ];
+    if (uninstallMappingPatches || !getBackendStateSnapshot().state) return;
+
+    const cleanup = [installShortcutPlaytime(), installAchievementRoutePatch(), installActivityPatch()];
     uninstallMappingPatches = () => cleanup.reverse().forEach((uninstall) => uninstall());
   };
+
+  // The tabs-data patch installs immediately rather than waiting for hydration. Before mappings
+  // load the bridge passes Steam's original body through unchanged; the route wrapper subscribes
+  // to backend state and swaps in mapped data live once hydration arrives. Gating it would leave
+  // a cold first open unpatched until the page is reopened.
+  const uninstallNativeTabsDataPatch = installNativeTabsDataPatch();
 
   const unsubscribeBackendState = subscribeBackendState(installMappingPatchesWhenReady);
   void hydrateBackendState().catch((error: unknown) => {
@@ -54,8 +53,9 @@ export default definePlugin(() => {
       dismounted = true;
       unsubscribeBackendState();
       uninstallMappingPatches?.();
-      routerHook.removeRoute(MAPPINGS_ROUTE);
+      uninstallNativeTabsDataPatch();
       clearNativeAchievementData();
+      routerHook.removeRoute(MAPPINGS_ROUTE);
       console.log(`${LOG_PREFIX} unmounting`);
     }
   };

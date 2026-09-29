@@ -223,3 +223,46 @@ export async function requestMappedAchievementData(
 
   return createMappedAchievementData(appId, catalog, sentinelGame);
 }
+
+const sharedMappedAchievementDataRequests = new Map<string, Promise<MappedAchievementData>>();
+
+/**
+ * Returns a session-shared adapted collection so parallel triggers (details fetch and tab
+ * render) overlap instead of serializing identical network work. A forced Sentinel revalidation
+ * refreshes the shared entry instead of bypassing it; unmatched refreshes invalidate the entry
+ * so an outage cannot permanently overwrite a previously matched snapshot. Rejected requests are
+ * evicted so later callers retry.
+ */
+export function getSharedMappedAchievementDataRequest(
+  appId: number,
+  includeSentinel: boolean,
+  options: MappedAchievementRequestOptions = {}
+): Promise<MappedAchievementData> {
+  const key = `${appId}:${includeSentinel}`;
+  if (!options.refreshSentinel) {
+    const cachedRequest = sharedMappedAchievementDataRequests.get(key);
+    if (cachedRequest) return cachedRequest;
+  }
+
+  const request = requestMappedAchievementData(appId, includeSentinel, options).then(
+    (data) => {
+      if (
+        options.refreshSentinel &&
+        includeSentinel &&
+        !data.sentinelMatched &&
+        sharedMappedAchievementDataRequests.get(key) === request
+      ) {
+        sharedMappedAchievementDataRequests.delete(key);
+      }
+      return data;
+    },
+    (error: unknown) => {
+      if (sharedMappedAchievementDataRequests.get(key) === request) {
+        sharedMappedAchievementDataRequests.delete(key);
+      }
+      throw error;
+    }
+  );
+  sharedMappedAchievementDataRequests.set(key, request);
+  return request;
+}

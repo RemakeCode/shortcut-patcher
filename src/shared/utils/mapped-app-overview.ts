@@ -6,6 +6,7 @@ import { STEAM_APP_TYPE_GAME } from '@/shared/utils/utils';
 
 interface MappedAppOverviewOptions {
   communityIconHash?: string;
+  compatPacked?: number;
   preserveShortcutArtwork?: boolean;
   shortcutPlaytime?: ShortcutPlaytimeSnapshot;
   storeCategoryIds?: number[];
@@ -75,11 +76,30 @@ export async function requestMappedStoreMetadata(appId: number): Promise<MappedS
   return { communityIconHash, storeCategoryIds };
 }
 
+/**
+ * Session-shared Store metadata requests so parallel triggers and remounts attach to the ongoing
+ * load instead of restarting it. Rejected requests are evicted so later callers retry.
+ */
+const sharedStoreMetadataRequests = new Map<number, Promise<MappedStoreMetadata>>();
+
+export function requestSharedMappedStoreMetadata(appId: number): Promise<MappedStoreMetadata> {
+  const cachedRequest = sharedStoreMetadataRequests.get(appId);
+  if (cachedRequest) return cachedRequest;
+
+  const request = requestMappedStoreMetadata(appId).catch((error: unknown) => {
+    if (sharedStoreMetadataRequests.get(appId) === request) sharedStoreMetadataRequests.delete(appId);
+    throw error;
+  });
+  sharedStoreMetadataRequests.set(appId, request);
+  return request;
+}
+
 export function createMappedAppOverview<T extends SteamAppOverview>(
   sourceOverview: T,
   details: AppDetails,
   {
     communityIconHash,
+    compatPacked,
     preserveShortcutArtwork = true,
     shortcutPlaytime,
     storeCategoryIds
@@ -103,6 +123,9 @@ export function createMappedAppOverview<T extends SteamAppOverview>(
     rt_last_time_played: details.rtLastTimePlayed,
     rt_recent_activity_time: details.rtLastTimePlayed,
     ...(storeCategoryIds ? { m_setStoreCategories: new Set(storeCategoryIds) } : {}),
+    // Reviewed hardware compatibility for GameInfo's badges. A shortcut overview never carries
+    // this packed field, so without it every mapped page renders the Unknown badge.
+    ...(compatPacked ? { steam_hw_compat_category_packed: compatPacked } : {}),
     ...(communityIconHash
       ? {
           icon_hash: communityIconHash,
