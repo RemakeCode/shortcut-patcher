@@ -227,6 +227,40 @@ export async function requestMappedAchievementData(
 const sharedMappedAchievementDataRequests = new Map<string, Promise<MappedAchievementData>>();
 
 /**
+ * Last fulfilled adapted collection per app, readable synchronously so a remount can
+ * paint achievements on its first pass instead of popping them in after Sentinel
+ * revalidation. Only overwritten by matched snapshots (or stable catalog-only data)
+ * so a Sentinel outage can't replace known unlocks with a locked view.
+ */
+const latestMappedAchievementData = new Map<string, MappedAchievementData>();
+
+function getAchievementCacheKey(appId: number, includeSentinel: boolean): string {
+  return `${appId}:${includeSentinel}`;
+}
+
+export function getLatestMappedAchievementData(
+  appId: number,
+  includeSentinel: boolean
+): MappedAchievementData | undefined {
+  return latestMappedAchievementData.get(getAchievementCacheKey(appId, includeSentinel));
+}
+
+/** Clears revisit seeds and invalidates pending snapshot writers during plugin teardown. */
+export function clearLatestMappedAchievementData(): void {
+  sharedMappedAchievementDataRequests.clear();
+  latestMappedAchievementData.clear();
+}
+
+/** Invalidates adapted snapshots and pending loads while retaining the public achievement catalog. */
+export function purgeMappedAchievementData(appId: number): void {
+  for (const includeSentinel of [false, true]) {
+    const key = getAchievementCacheKey(appId, includeSentinel);
+    sharedMappedAchievementDataRequests.delete(key);
+    latestMappedAchievementData.delete(key);
+  }
+}
+
+/**
  * Returns a session-shared adapted collection so parallel triggers (details fetch and tab
  * render) overlap instead of serializing identical network work. A forced Sentinel revalidation
  * refreshes the shared entry instead of bypassing it; unmatched refreshes invalidate the entry
@@ -238,7 +272,7 @@ export function getSharedMappedAchievementDataRequest(
   includeSentinel: boolean,
   options: MappedAchievementRequestOptions = {}
 ): Promise<MappedAchievementData> {
-  const key = `${appId}:${includeSentinel}`;
+  const key = getAchievementCacheKey(appId, includeSentinel);
   if (!options.refreshSentinel) {
     const cachedRequest = sharedMappedAchievementDataRequests.get(key);
     if (cachedRequest) return cachedRequest;
@@ -246,6 +280,12 @@ export function getSharedMappedAchievementDataRequest(
 
   const request = requestMappedAchievementData(appId, includeSentinel, options).then(
     (data) => {
+      // Removed mappings, settings changes, and newer refreshes invalidate this request's
+      // right to publish a snapshot, even though its existing callers still receive a result.
+      if (sharedMappedAchievementDataRequests.get(key) !== request) return data;
+      if (data.sentinelMatched || !includeSentinel || !latestMappedAchievementData.has(key)) {
+        latestMappedAchievementData.set(key, data);
+      }
       if (
         options.refreshSentinel &&
         includeSentinel &&

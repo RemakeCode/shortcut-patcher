@@ -5,10 +5,12 @@ import MainPage from '@/main';
 import Mappings, { MAPPINGS_ROUTE } from '@/pages/mappings';
 import {
   getBackendStateSnapshot,
+  getMappingsSnapshot,
   hydrateBackendState,
   subscribeBackendState
 } from '@/shared/backend-state/state-service';
 import { installShortcutPlaytime } from '@/shared/shortcut-playtime';
+import { requestSharedMappedAppDetails } from '@/shared/utils/mapped-app-details';
 import { installActivityPatch } from '@/tabs/activity-tab/activity-patch';
 import { installNativeTabsDataPatch } from '@/tabs/native-tabs-data-patch';
 import { installAchievementRoutePatch } from '@/tabs/your-stuff-tab/achievement-route-patch';
@@ -39,9 +41,21 @@ export default definePlugin(() => {
   const uninstallNativeTabsDataPatch = installNativeTabsDataPatch();
 
   const unsubscribeBackendState = subscribeBackendState(installMappingPatchesWhenReady);
-  void hydrateBackendState().catch((error: unknown) => {
-    console.error(`${LOG_PREFIX} backend hydration failed`, error);
-  });
+  // Warm Steam's details cache for mapped apps right after hydration so the first tab
+  // open can use getSyncMappedAppDetails() instead of waiting for its first request.
+  // Steam may replace these objects later; consumers read the live store on each visit.
+  void hydrateBackendState()
+    .then(() => {
+      if (dismounted) return;
+      for (const mapping of getMappingsSnapshot()) {
+        const steamAppId = Number(mapping.steamAppId);
+        if (Number.isSafeInteger(steamAppId))
+          void requestSharedMappedAppDetails(steamAppId).catch((): void => undefined);
+      }
+    })
+    .catch((error: unknown) => {
+      console.error(`${LOG_PREFIX} backend hydration failed`, error);
+    });
   installMappingPatchesWhenReady();
 
   return {
