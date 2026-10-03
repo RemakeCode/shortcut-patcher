@@ -5,6 +5,7 @@ import {
   isValidElement,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,11 +16,12 @@ import { routerHook, type RoutePatch } from '@decky/api';
 import { findModuleExport } from '@decky/ui';
 import type { AppDetails, SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
 import {
+  getBackendStateSnapshot,
   getMappingsSnapshot,
   getPreservedMappingSnapshot,
-  getSettingsSnapshot
+  getSettingsSnapshot,
+  subscribeBackendState
 } from '@/shared/backend-state/state-service';
-import LoadingSpinner from '@/shared/components/loading-spinner';
 import { useSettings } from '@/shared/hooks/useSettings';
 import { useShortcutMappings } from '@/shared/hooks/useShortcutMappings';
 import {
@@ -28,7 +30,13 @@ import {
   subscribeShortcutPlaytime
 } from '@/shared/shortcut-playtime';
 import { ensureShortcutCustomArtworkPatch, installShortcutCustomArtworkPatch } from '@/shared/shortcut-custom-artwork';
-import { getSharedMappedAchievementDataRequest, type MappedAchievementData } from '@/shared/utils/mapped-achievements';
+import {
+  clearLatestMappedAchievementData,
+  getLatestMappedAchievementData,
+  getSharedMappedAchievementDataRequest,
+  purgeMappedAchievementData,
+  type MappedAchievementData
+} from '@/shared/utils/mapped-achievements';
 import { getSyncMappedAppDetails, requestSharedMappedAppDetails } from '@/shared/utils/mapped-app-details';
 import { packCompatCategories, requestSharedMappedCompat } from '@/shared/utils/mapped-compat';
 import {
@@ -38,7 +46,13 @@ import {
   requestSharedMappedStoreMetadata
 } from '@/shared/utils/mapped-app-overview';
 import { getFunctionSource, parseSteamAppId } from '@/shared/utils/utils';
-import { registerNativeActivity } from '@/tabs/activity-tab/activity-patch';
+import {
+  clearNativeActivityAchievements,
+  hasNativeActivityRegistration,
+  registerNativeActivity,
+  stripInjectedRecords,
+  takeRetainedInjectedRecords
+} from '@/tabs/activity-tab/activity-patch';
 import { installCommunityVideoPatch } from '@/tabs/community-tab/video-patch';
 import {
   clearNativeAchievementRouteData,
@@ -47,6 +61,7 @@ import {
 } from '@/tabs/your-stuff-tab/achievement-route-patch';
 import {
   clearNativeAchievementDataForApp,
+  getNativeAchievementData,
   hasPopulatedNativeAchievementData,
   setNativeAchievementData
 } from '@/tabs/your-stuff-tab/achievement-store-patch';
@@ -93,6 +108,7 @@ interface RouterHistory {
   };
   push: RouterHistoryPush;
   replace: RouterHistoryReplace;
+  listen?(listener: (location: { pathname?: string }) => void): () => void;
 }
 
 interface FocusedWindowInstance {
@@ -112,6 +128,82 @@ const latestStoreMetadata = new Map<number, MappedStoreMetadata>();
 
 /** Last-known packed compat categories per mapped app for the synchronous section resolver. */
 const latestCompatPacked = new Map<number, number>();
+
+/**
+ * Last installed snapshot and observable collection per mapped app, across mounts.
+ * Steam can replace the collection during achievement-route navigation, so an unchanged
+ * snapshot alone does not mean the native summary still has its adapted data.
+ */
+const lastAchievementInstallKeys = new Map<
+  number,
+  { key: string; source: string; achievements: AppDetails['achievements'] | undefined }
+>();
+
+interface AchievementIntegration {
+  appId: number;
+  key: string;
+  unregister: () => void;
+}
+
+let pendingActivityIntegration: (AchievementIntegration & { shortcutAppId: number }) | undefined;
+
+/** Seed Activity before the native tab creates its focus tree, then hand cleanup to its bridge. */
+function prepareCachedShortcutActivity(shortcutAppId: number | undefined): void {
+  if (pendingActivityIntegration?.shortcutAppId !== shortcutAppId) {
+    pendingActivityIntegration?.unregister();
+    pendingActivityIntegration = undefined;
+  }
+  const mapping = getMatchingMapping(shortcutAppId);
+  const steamAppId = mapping ? parseSteamAppId(mapping.steamAppId) : null;
+  if (!mapping || steamAppId === null) return;
+  if (!isShortcutOverview(window.appStore.GetAppOverviewByAppID(shortcutAppId))) return;
+  const showUnlockedAchievements = getSettingsSnapshot().showUnlockedAchievements;
+  const data = getLatestMappedAchievementData(steamAppId, showUnlockedAchievements);
+  if (!data || !getSyncMappedAppDetails(steamAppId)) return;
+  const key = `${steamAppId}:${showUnlockedAchievements}:${data.sentinelMatched}:${data.snapshotKey}`;
+  if (pendingActivityIntegration && pendingActivityIntegration.key !== key) {
+    pendingActivityIntegration.unregister();
+    pendingActivityIntegration = undefined;
+  }
+  if (hasNativeActivityRegistration(shortcutAppId, steamAppId)) return;
+  const unregister = registerNativeActivity({
+    shortcutAppId,
+    mappedAppId: steamAppId,
+    achievements:
+      showUnlockedAchievements && data.sentinelMatched ? data.route.filter((achievement) => achievement.bAchieved) : []
+  });
+  pendingActivityIntegration = { shortcutAppId, appId: steamAppId, key, unregister };
+}
+
+function isAchievementInstallCurrent(appId: number, source: string, key: string): boolean {
+  const last = lastAchievementInstallKeys.get(appId);
+  return (
+    last !== undefined &&
+    last.key === key &&
+    last.source === source &&
+    last.achievements !== undefined &&
+    getNativeAchievementData(appId) === last.achievements
+  );
+}
+
+/** Keep the summary available across native details updates and before returning-page focus restoration. */
+function restoreCachedShortcutAchievements(shortcutAppId: number | undefined): void {
+  const mapping = getMatchingMapping(shortcutAppId);
+  const steamAppId = mapping ? parseSteamAppId(mapping.steamAppId) : null;
+  if (!mapping || steamAppId === null) return;
+  if (!isShortcutOverview(window.appStore.GetAppOverviewByAppID(shortcutAppId))) return;
+
+  const showUnlockedAchievements = getSettingsSnapshot().showUnlockedAchievements;
+  const data = getLatestMappedAchievementData(steamAppId, showUnlockedAchievements);
+  const last = lastAchievementInstallKeys.get(steamAppId);
+  if (!data || !last || last.source !== mapping.shortcutAppId) return;
+  const key = `${steamAppId}:${showUnlockedAchievements}:${data.sentinelMatched}:${data.snapshotKey}`;
+  if (last.key !== key || isAchievementInstallCurrent(steamAppId, mapping.shortcutAppId, key)) return;
+  if (!getSyncMappedAppDetails(steamAppId) || hasPopulatedNativeAchievementData(steamAppId)) return;
+
+  setNativeAchievementData(steamAppId, data.details, data.route, mapping.shortcutAppId);
+  last.achievements = getNativeAchievementData(steamAppId);
+}
 
 let sectionPatchCleanup: (() => void) | undefined;
 let didWarnSectionComponentMissing = false;
@@ -316,11 +408,25 @@ function ensureMappedTabRoutePatch(): void {
       if (history.replace === patchedReplace) history.replace = originalReplace;
     }
   ];
+
+  if (typeof history.listen === 'function') {
+    const unlisten = history.listen((location) => {
+      try {
+        restoreCachedShortcutAchievements(getLibraryAppId(location.pathname));
+        prepareCachedShortcutActivity(getLibraryAppId(location.pathname));
+      } catch (error: unknown) {
+        console.warn(`${LOG_PREFIX} cached achievements could not be restored before navigation`, error);
+      }
+    });
+    tabRoutePatchCleanups.push(unlisten);
+  }
 }
 
 function installMappedTabRoutePatch(): () => void {
   ensureMappedTabRoutePatch();
   return () => {
+    pendingActivityIntegration?.unregister();
+    pendingActivityIntegration = undefined;
     tabRoutePatchCleanups.reverse().forEach((cleanup) => cleanup());
     tabRoutePatchCleanups = [];
   };
@@ -406,14 +512,48 @@ function NativeAppDetailsBodyBridge({
     getShortcutPlaytimeSnapshot(shortcutAppId)
   );
   const [details, setDetails] = useState<AppDetails | undefined>(() => getSyncMappedAppDetails(steamAppId));
-  const [detailsFailed, setDetailsFailed] = useState(false);
-  const [storeMetadata, setStoreMetadata] = useState<MappedStoreMetadata | undefined>();
-  const [compatPacked, setCompatPacked] = useState<number | undefined>();
-  const [achievementData, setAchievementData] = useState<MappedAchievementData | undefined>();
+  const [storeMetadata, setStoreMetadata] = useState<MappedStoreMetadata | undefined>(() =>
+    latestStoreMetadata.get(steamAppId)
+  );
+  const [compatPacked, setCompatPacked] = useState<number | undefined>(() => latestCompatPacked.get(steamAppId));
+  // Seeded from the last fulfilled snapshot so the first mapped paint already includes
+  // achievements. Background Sentinel revalidation is a no-op when nothing changed.
+  const [achievementData, setAchievementData] = useState<MappedAchievementData | undefined>(() =>
+    getLatestMappedAchievementData(steamAppId, showUnlockedAchievements)
+  );
+
+  useEffect(() => {
+    if (!ownsOriginalBody) return undefined;
+
+    // The full achievement route subscribes to the mapped app and can replace its details
+    // while this body is still animating out. Repair empty updates within Steam's callback,
+    // before its observable summary redraws, and retain the subscription until unmount.
+    try {
+      const store = window.appDetailsStore as unknown as {
+        RegisterForAppData(
+          appId: number,
+          listener: (updatedDetails: AppDetails | null) => void
+        ): {
+          unregister(): void;
+        };
+      };
+      const registration = store.RegisterForAppData(steamAppId, (updatedDetails) => {
+        if (updatedDetails?.unAppID !== steamAppId) return;
+        try {
+          restoreCachedShortcutAchievements(shortcutAppId);
+        } catch (error: unknown) {
+          console.warn(`${LOG_PREFIX} cached achievements could not be restored after a details update`, error);
+        }
+      });
+      return () => registration.unregister();
+    } catch (error: unknown) {
+      console.warn(`${LOG_PREFIX} mapped details subscription is unavailable`, error);
+      return undefined;
+    }
+  }, [ownsOriginalBody, shortcutAppId, steamAppId]);
 
   useEffect(() => {
     let active = true;
-    setDetailsFailed(false);
     const existingDetails = getSyncMappedAppDetails(steamAppId);
     if (existingDetails) {
       setDetails(existingDetails);
@@ -427,7 +567,6 @@ function NativeAppDetailsBodyBridge({
         },
         (error: unknown) => {
           console.warn(`${LOG_PREFIX} could not load mapped details for ${steamAppId}`, error);
-          if (active) setDetailsFailed(true);
         }
       );
     }
@@ -439,7 +578,10 @@ function NativeAppDetailsBodyBridge({
 
   useEffect(() => {
     let active = true;
-    setStoreMetadata(undefined);
+    // Reseed synchronously for app switches; setting the same reference is a no-op
+    // so warm mounts keep their first-paint overview identity instead of re-rendering
+    // once per async piece.
+    setStoreMetadata(latestStoreMetadata.get(steamAppId));
     void requestSharedMappedStoreMetadata(steamAppId).then(
       (metadata) => {
         if (!active) return;
@@ -459,7 +601,7 @@ function NativeAppDetailsBodyBridge({
 
   useEffect(() => {
     let active = true;
-    setCompatPacked(undefined);
+    setCompatPacked(latestCompatPacked.get(steamAppId));
     void requestSharedMappedCompat(steamAppId).then(
       (categories) => {
         if (!active) return;
@@ -492,12 +634,46 @@ function NativeAppDetailsBodyBridge({
 
   // Owns the installed achievement integration across effect runs and session-end refreshes.
   // Keyed by snapshot so identical data is a no-op instead of a destructive unregister/re-register.
-  const activeIntegrationRef = useRef<{ appId: number; key: string; unregister: () => void } | null>(null);
+  const activeIntegrationRef = useRef<AchievementIntegration | null>(null);
 
   const applyAchievementIntegration = useCallback(
     (data: MappedAchievementData): boolean => {
       const key = `${steamAppId}:${showUnlockedAchievements}:${data.sentinelMatched}:${data.snapshotKey}`;
-      if (activeIntegrationRef.current?.key === key) return true;
+      if (
+        pendingActivityIntegration?.shortcutAppId === shortcutAppId &&
+        pendingActivityIntegration.appId === steamAppId
+      ) {
+        const prepared = pendingActivityIntegration;
+        pendingActivityIntegration = undefined;
+        if (prepared.key === key) {
+          activeIntegrationRef.current?.unregister();
+          activeIntegrationRef.current = prepared;
+        } else {
+          prepared.unregister();
+        }
+      }
+      const installCurrent = isAchievementInstallCurrent(steamAppId, String(shortcutAppId), key);
+      if (activeIntegrationRef.current?.key === key && installCurrent) return true;
+      if (installCurrent) {
+        // Reuse an unchanged snapshot only while its collection remains installed in Steam.
+        // A warm remount still needs its own Activity registration for merge gating.
+        try {
+          const reinstall = registerNativeActivity({
+            shortcutAppId,
+            mappedAppId: steamAppId,
+            achievements:
+              showUnlockedAchievements && data.sentinelMatched
+                ? data.route.filter((achievement) => achievement.bAchieved)
+                : []
+          });
+          activeIntegrationRef.current?.unregister();
+          activeIntegrationRef.current = { appId: steamAppId, key, unregister: reinstall };
+          return true;
+        } catch (error: unknown) {
+          console.warn(`${LOG_PREFIX} native Activity registration failed`, error);
+          return false;
+        }
+      }
 
       let unregister: () => void;
       try {
@@ -518,21 +694,29 @@ function NativeAppDetailsBodyBridge({
       }
 
       try {
-        unregister = registerNativeActivity({
-          shortcutAppId,
-          mappedAppId: steamAppId,
-          achievements:
-            showUnlockedAchievements && data.sentinelMatched
-              ? data.route.filter((achievement) => achievement.bAchieved)
-              : []
-        });
+        unregister =
+          activeIntegrationRef.current?.key === key
+            ? activeIntegrationRef.current.unregister
+            : registerNativeActivity({
+                shortcutAppId,
+                mappedAppId: steamAppId,
+                achievements:
+                  showUnlockedAchievements && data.sentinelMatched
+                    ? data.route.filter((achievement) => achievement.bAchieved)
+                    : []
+              });
       } catch (error: unknown) {
         console.warn(`${LOG_PREFIX} native Activity registration failed`, error);
         return false;
       }
 
-      activeIntegrationRef.current?.unregister();
+      if (activeIntegrationRef.current?.unregister !== unregister) activeIntegrationRef.current?.unregister();
       activeIntegrationRef.current = { appId: steamAppId, key, unregister };
+      lastAchievementInstallKeys.set(steamAppId, {
+        key,
+        source: String(shortcutAppId),
+        achievements: getNativeAchievementData(steamAppId)
+      });
       setAchievementData(data);
       return true;
     },
@@ -544,15 +728,24 @@ function NativeAppDetailsBodyBridge({
     activeIntegrationRef.current = null;
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let active = true;
-    if (activeIntegrationRef.current?.appId !== steamAppId) setAchievementData(undefined);
+    // Only clear when switching apps on a live integration. A fresh mount keeps the
+    // seeded snapshot so first paint already has achievements.
+    if (activeIntegrationRef.current && activeIntegrationRef.current.appId !== steamAppId) {
+      setAchievementData(undefined);
+    }
 
     if (!details || !mappedOverview) {
       return () => {
         active = false;
       };
     }
+
+    // Restore the cached Activity/post-game layout before Steam restores focus. Waiting
+    // for Sentinel here lets the composer occupy the returning achievement's focus path.
+    const cachedData = getLatestMappedAchievementData(steamAppId, showUnlockedAchievements);
+    if (cachedData) applyAchievementIntegration(cachedData);
 
     void getSharedMappedAchievementDataRequest(steamAppId, showUnlockedAchievements, {
       // Revalidate Sentinel on page entry so unlocks earned since the last visit (or a prior
@@ -567,10 +760,10 @@ function NativeAppDetailsBodyBridge({
         console.warn(`${LOG_PREFIX} could not load achievements for ${steamAppId}`, error);
       });
 
-    const appliedKey = activeIntegrationRef.current?.appId === steamAppId;
     return () => {
       active = false;
-      if (appliedKey) releaseAchievementIntegration();
+      // The async request can install Activity after this effect's setup has returned.
+      releaseAchievementIntegration();
     };
   }, [
     applyAchievementIntegration,
@@ -615,10 +808,10 @@ function NativeAppDetailsBodyBridge({
   }, [applyAchievementIntegration, shortcutAppId, showUnlockedAchievements, steamAppId]);
 
   if (!ownsOriginalBody) return createElement(OriginalType, originalProps);
-  if (!details) {
-    if (detailsFailed) return createElement(OriginalType, originalProps);
-    return createElement(LoadingSpinner, { fill: true });
-  }
+  // Render Steam's native shortcut body while mapped details load instead of a full-body
+  // spinner. This matches owned-game behavior where the body mounts immediately and
+  // subsections fill in, avoiding a flash/layout shift on tab open.
+  if (!details) return createElement(OriginalType, originalProps);
   if (!mappedOverview) return createElement(OriginalType, originalProps);
 
   const mappedProps: AppDetailsBodyProps = {
@@ -646,9 +839,9 @@ function PreservedAppDetailsBodyBridge({
   const { showShortcutPlaytime, showUnlockedAchievements } = useSettings();
   useSyncExternalStore(subscribeShortcutPlaytime, getShortcutPlaytimeRevision);
   const [loadedDetails, setDetails] = useState<AppDetails | undefined>(() => getSyncMappedAppDetails(steamAppId));
-  const [detailsFailed, setDetailsFailed] = useState(false);
-  const [achievementData, setAchievementData] = useState<MappedAchievementData | undefined>();
-  const [achievementLoadFailed, setAchievementLoadFailed] = useState(false);
+  const [achievementData, setAchievementData] = useState<MappedAchievementData | undefined>(() =>
+    getLatestMappedAchievementData(steamAppId, showUnlockedAchievements)
+  );
   const integrationRef = useRef<{ key: string; unregister: () => void } | null>(null);
   const sourceShortcutAppId = String(shortcutAppId);
   const mapping = mappings.find(
@@ -676,10 +869,8 @@ function PreservedAppDetailsBodyBridge({
     const existingDetails = getSyncMappedAppDetails(steamAppId);
     if (existingDetails) {
       setDetails(existingDetails);
-      setDetailsFailed(false);
     } else {
       setDetails(undefined);
-      setDetailsFailed(false);
       void requestSharedMappedAppDetails(steamAppId).then(
         (loadedDetails) => {
           if (!active) return;
@@ -687,7 +878,6 @@ function PreservedAppDetailsBodyBridge({
         },
         (error: unknown) => {
           console.warn(`${LOG_PREFIX} preserved app details could not be loaded for ${steamAppId}`, error);
-          if (active) setDetailsFailed(true);
         }
       );
     }
@@ -729,7 +919,6 @@ function PreservedAppDetailsBodyBridge({
     let active = true;
     if (!ownsOriginalBody || !eligible || !details || !presentationOverview) {
       setAchievementData(undefined);
-      setAchievementLoadFailed(false);
       releaseIntegration();
       clearNativeAchievementRouteData(steamAppId, sourceShortcutAppId);
       return () => {
@@ -737,7 +926,6 @@ function PreservedAppDetailsBodyBridge({
       };
     }
 
-    setAchievementLoadFailed(false);
     setNativeAchievementRouteOverview(steamAppId, presentationOverview, sourceShortcutAppId);
     if (hasPopulatedNativeAchievementData(steamAppId)) {
       setAchievementData(undefined);
@@ -794,12 +982,10 @@ function PreservedAppDetailsBodyBridge({
           clearNativeAchievementRouteData(steamAppId, sourceShortcutAppId);
           releaseIntegration();
           console.warn(`${LOG_PREFIX} preserved achievements could not be installed for ${steamAppId}`, error);
-          setAchievementLoadFailed(true);
         }
       })
       .catch((error: unknown) => {
         console.warn(`${LOG_PREFIX} preserved achievements could not be loaded for ${steamAppId}`, error);
-        if (active) setAchievementLoadFailed(true);
       });
 
     return () => {
@@ -827,14 +1013,8 @@ function PreservedAppDetailsBodyBridge({
   );
 
   if (!ownsOriginalBody || !mapping || !eligible) return createElement(OriginalType, originalProps);
-  if (!details) {
-    if (detailsFailed) return createElement(OriginalType, originalProps);
-    return createElement(LoadingSpinner, { fill: true });
-  }
+  if (!details) return createElement(OriginalType, originalProps);
   if (!presentationOverview) return createElement(OriginalType, originalProps);
-  if (!hasPopulatedNativeAchievementData(steamAppId) && !achievementData && !achievementLoadFailed) {
-    return createElement(LoadingSpinner, { fill: true });
-  }
 
   let presentedDetails: AppDetails = achievementData ? { ...details, achievements: achievementData.details } : details;
   if (
@@ -951,12 +1131,52 @@ export function installNativeTabsDataPatch(): () => void {
 
   routerHook.addPatch(LIBRARY_APP_ROUTE, routePatch);
 
+  // Mapping removals invalidate install records, seeds, and shared requests for the
+  // removed app (so a recreate reinstalls fully), and strip its retained live records.
+  // A Sentinel true→false transition purges sentinel-keyed caches for every mapping so
+  // re-enabling always first-paints from base details with a forced fresh fetch.
+  const readMappingEntries = () =>
+    new Map(getMappingsSnapshot().map((mapping) => [mapping.shortcutAppId, mapping.steamAppId]));
+  let lastMappingEntries = readMappingEntries();
+  let lastShowUnlockedAchievements = getBackendStateSnapshot().state?.settings.showUnlockedAchievements;
+  const unsubscribeMappingChanges = subscribeBackendState(() => {
+    const state = getBackendStateSnapshot().state;
+    if (!state) return;
+
+    const currentEntries = new Map(state.mappings.map((mapping) => [mapping.shortcutAppId, mapping.steamAppId]));
+    for (const [shortcutAppId, steamAppId] of lastMappingEntries) {
+      if (currentEntries.get(shortcutAppId) === steamAppId) continue;
+      const appId = Number(steamAppId);
+      if (!Number.isSafeInteger(appId)) continue;
+      lastAchievementInstallKeys.delete(appId);
+      purgeMappedAchievementData(appId);
+      const retained = takeRetainedInjectedRecords(appId);
+      if (retained) stripInjectedRecords(appId, retained.newsKeys, retained.displayIds);
+    }
+    lastMappingEntries = currentEntries;
+
+    const showUnlocked = state.settings.showUnlockedAchievements;
+    if (lastShowUnlockedAchievements === true && showUnlocked === false) {
+      const mappedAppIds = new Set(state.mappings.map((mapping) => Number(mapping.steamAppId)));
+      for (const appId of mappedAppIds) {
+        if (!Number.isSafeInteger(appId)) continue;
+        lastAchievementInstallKeys.delete(appId);
+        purgeMappedAchievementData(appId);
+        clearNativeActivityAchievements(appId);
+      }
+    }
+    lastShowUnlockedAchievements = showUnlocked;
+  });
+
   return () => {
+    unsubscribeMappingChanges();
     routerHook.removePatch(LIBRARY_APP_ROUTE, routePatch);
     cleanupArtwork();
     cleanupTabRoutes();
     cleanupSections();
     latestStoreMetadata.clear();
     latestCompatPacked.clear();
+    lastAchievementInstallKeys.clear();
+    clearLatestMappedAchievementData();
   };
 }

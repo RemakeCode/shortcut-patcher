@@ -28,11 +28,20 @@ interface ActivityRegistrationInput {
   preservedEntry?: boolean;
 }
 
-interface ActivityRegistration extends ActivityRegistrationInput {
-  token: symbol;
-  syntheticSessionKey: string;
+interface InjectedActivityRecords {
+  mappedAppId: number;
   injectedNewsEventKeys: Set<string>;
   injectedAchievementDisplayIds: Set<string>;
+}
+
+interface ActivityRegistration extends ActivityRegistrationInput, InjectedActivityRecords {
+  token: symbol;
+  syntheticSessionKey: string;
+}
+
+interface ActivityRefreshOptions {
+  skipRefetch?: boolean;
+  rebuildCache?: boolean;
 }
 
 interface NativeRequestBody {
@@ -255,7 +264,10 @@ let nativeGameRecordingService: NativeGameRecordingService | undefined;
 let nativeActivityStore: NativeActivityStore | undefined;
 let nativeAppDetailsCache: NativeAppDetailsCache | undefined;
 const activityRefreshTokens = new Map<number, symbol>();
-const pendingActivityRefreshes = new Map<number, ActivityRegistration>();
+const pendingActivityRefreshes = new Map<
+  number,
+  { registration: InjectedActivityRecords; options: ActivityRefreshOptions }
+>();
 const partnerEventHistoryPatches = new Map<RouterHistory, RouterHistoryPatch>();
 
 function isMappedRegistrationCurrent(registration: ActivityRegistration): boolean {
@@ -586,13 +598,13 @@ function encodeBinary(bytes: Uint8Array): string {
   return window.btoa(binary);
 }
 
-function getRetainedUserNewsCache(appActivity: NativeAppActivity, registration: ActivityRegistration): string[] {
+function getRetainedUserNewsCache(appActivity: NativeAppActivity, registration: InjectedActivityRecords): string[] {
   return appActivity.m_rgCachedUserNewsEvents
     .filter((event) => !registration.injectedNewsEventKeys.has(getNewsEventKey(event)))
     .map((event) => encodeBinary(event.serializeBinary()));
 }
 
-function getRetainedAchievementMapCache(appActivity: NativeAppActivity, registration: ActivityRegistration): string {
+function getRetainedAchievementMapCache(appActivity: NativeAppActivity, registration: InjectedActivityRecords): string {
   const originalCache = appActivity.GetAchievementMapCache();
   const achievementIds = registration.injectedAchievementDisplayIds;
   if (achievementIds.size === 0) return originalCache;
@@ -618,10 +630,62 @@ function getRetainedAchievementMapCache(appActivity: NativeAppActivity, registra
 }
 
 /**
- * Rebuilds Activity after removing only this registration's synthetic achievement records. Native
- * announcements are serialized directly so Steam's age-limited cache getter cannot discard them.
+ * Injected identifiers retained after a page closes, so mapping removal and plugin teardown
+ * can still name and strip our records once the registration object is gone. Merged sets
+ * across closes; entries are consumed (deleted) when stripped.
  */
-function refreshMappedActivity(registration: ActivityRegistration): void {
+const retainedInjectedRecords = new Map<number, { newsKeys: Set<string>; displayIds: Set<string> }>();
+
+function retainInjectedRecords(registration: InjectedActivityRecords): void {
+  const existing = retainedInjectedRecords.get(registration.mappedAppId);
+  if (existing) {
+    registration.injectedNewsEventKeys.forEach((key) => existing.newsKeys.add(key));
+    registration.injectedAchievementDisplayIds.forEach((id) => existing.displayIds.add(id));
+    return;
+  }
+  retainedInjectedRecords.set(registration.mappedAppId, {
+    newsKeys: new Set(registration.injectedNewsEventKeys),
+    displayIds: new Set(registration.injectedAchievementDisplayIds)
+  });
+}
+
+/** Removes and returns the retained identifiers for an app, if any. */
+export function takeRetainedInjectedRecords(appId: number):
+  | {
+      newsKeys: Set<string>;
+      displayIds: Set<string>;
+    }
+  | undefined {
+  const retained = retainedInjectedRecords.get(appId);
+  if (retained) retainedInjectedRecords.delete(appId);
+  return retained;
+}
+
+/**
+ * Removes named synthetic events from the live Activity entry in place: no cache delete,
+ * no restore, no refetch, so the painted feed keeps everything else untouched. Display
+ * entries are keyed lookups rebuilt by the refresh paths; only feed events need removal.
+ */
+export function stripInjectedRecords(appId: number, newsKeys: Set<string>, _displayIds: Set<string>): void {
+  if (newsKeys.size === 0) return;
+  const activityStore = resolveActivityStore();
+  const appActivity = activityStore?.m_mapAppActivity.get(appId);
+  if (!appActivity) return;
+
+  try {
+    const retained = appActivity.m_rgCachedUserNewsEvents.filter((event) => !newsKeys.has(getNewsEventKey(event)));
+    appActivity.m_rgCachedUserNewsEvents.splice(0, appActivity.m_rgCachedUserNewsEvents.length, ...retained);
+  } catch (error) {
+    console.warn(`${LOG_PREFIX} failed to strip synthetic Activity events`, error);
+  }
+}
+/**
+ * Removes owned achievement records from Activity caches and restores the native model.
+ * Native announcements are serialized directly, including those outside Steam's cache window.
+ * Ordinary page teardown retains the live feed; disabling achievements rebuilds caches
+ * without a forced server fetch.
+ */
+function refreshMappedActivity(registration: InjectedActivityRecords, options: ActivityRefreshOptions = {}): void {
   const activityStore = resolveActivityStore();
   if (!activityStore) return;
 
@@ -629,45 +693,66 @@ function refreshMappedActivity(registration: ActivityRegistration): void {
   if (activityRefreshTokens.has(appId)) {
     const pending = pendingActivityRefreshes.get(appId);
     if (pending) {
-      registration.injectedNewsEventKeys.forEach((key) => pending.injectedNewsEventKeys.add(key));
-      registration.injectedAchievementDisplayIds.forEach((id) => pending.injectedAchievementDisplayIds.add(id));
+      registration.injectedNewsEventKeys.forEach((key) => pending.registration.injectedNewsEventKeys.add(key));
+      registration.injectedAchievementDisplayIds.forEach((id) =>
+        pending.registration.injectedAchievementDisplayIds.add(id)
+      );
+      pending.options.skipRefetch = Boolean(pending.options.skipRefetch && options.skipRefetch);
+      pending.options.rebuildCache ||= options.rebuildCache;
     } else {
       pendingActivityRefreshes.set(appId, {
-        ...registration,
-        injectedNewsEventKeys: new Set(registration.injectedNewsEventKeys),
-        injectedAchievementDisplayIds: new Set(registration.injectedAchievementDisplayIds)
+        registration: {
+          mappedAppId: appId,
+          injectedNewsEventKeys: new Set(registration.injectedNewsEventKeys),
+          injectedAchievementDisplayIds: new Set(registration.injectedAchievementDisplayIds)
+        },
+        options: { ...options }
       });
     }
     return;
   }
+  if (options.skipRefetch && !options.rebuildCache) return;
 
-  const refreshToken = Symbol(`activity-refresh-${appId}`);
-  const appActivity = activityStore.m_mapAppActivity.get(appId);
   const appDetailsCache = resolveAppDetailsCache();
   const cachedAppDetails = appDetailsCache?.m_mapAppDetailsCache.get(appId);
-  if (!appActivity || !cachedAppDetails) return;
+  if (!cachedAppDetails) return;
 
+  const records: InjectedActivityRecords = {
+    mappedAppId: appId,
+    injectedNewsEventKeys: new Set(registration.injectedNewsEventKeys),
+    injectedAchievementDisplayIds: new Set(registration.injectedAchievementDisplayIds)
+  };
+  const refreshToken = Symbol(`activity-refresh-${appId}`);
   activityRefreshTokens.set(appId, refreshToken);
-
-  const userNewsEntry = cachedAppDetails.get('usernews');
-  const achievementMapEntry = cachedAppDetails.get('achievementmap');
-  cachedAppDetails.set('usernews', {
-    version: userNewsEntry?.version ?? 5,
-    data: getRetainedUserNewsCache(appActivity, registration)
-  });
-  cachedAppDetails.set('achievementmap', {
-    version: achievementMapEntry?.version ?? 5,
-    data: getRetainedAchievementMapCache(appActivity, registration)
-  });
-  const remainingCachedDetails = Array.from(cachedAppDetails);
-
-  activityStore.m_mapAppActivity.delete(appId);
-  activityStore.m_setAppFetchRequested?.delete(appId);
-  activityStore.m_setAppsLoading?.add(appId);
+  retainInjectedRecords(records);
 
   void (async () => {
+    if (!activityStore.m_mapAppActivity.has(appId)) {
+      await activityStore.RestoreActivity(appId);
+    }
+    const appActivity = activityStore.m_mapAppActivity.get(appId);
+    if (!appActivity) return;
+
+    const userNewsEntry = cachedAppDetails.get('usernews');
+    const achievementMapEntry = cachedAppDetails.get('achievementmap');
+    cachedAppDetails.set('usernews', {
+      version: userNewsEntry?.version ?? 5,
+      data: getRetainedUserNewsCache(appActivity, records)
+    });
+    cachedAppDetails.set('achievementmap', {
+      version: achievementMapEntry?.version ?? 5,
+      data: getRetainedAchievementMapCache(appActivity, records)
+    });
+    const remainingCachedDetails = Array.from(cachedAppDetails);
+
+    activityStore.m_mapAppActivity.delete(appId);
+    activityStore.m_setAppFetchRequested?.delete(appId);
+    activityStore.m_setAppsLoading?.add(appId);
+
+    let persisted = false;
     try {
       await window.SteamClient.Apps.SetCachedAppDetails(appId, JSON.stringify(remainingCachedDetails));
+      persisted = true;
     } catch (error) {
       console.warn(`${LOG_PREFIX} failed to persist the refreshed Activity cache`, error);
     }
@@ -675,7 +760,25 @@ function refreshMappedActivity(registration: ActivityRegistration): void {
     await activityStore.RestoreActivity(appId);
     const restoredActivity = activityStore.m_mapAppActivity.get(appId);
     if (restoredActivity) restoredActivity.m_rtLatestUserNewsTime = 0;
-    activityStore.FetchLatestActivity(appId, true);
+    if (!options.skipRefetch) activityStore.FetchLatestActivity(appId, true);
+
+    // Keep ownership after failures, or if an enabled registration may have re-added
+    // the same identifiers while this restore was pending.
+    const active = activeRegistrations.get(appId);
+    if (persisted && restoredActivity && !active?.achievements.length) {
+      const retained = retainedInjectedRecords.get(appId);
+      records.injectedNewsEventKeys.forEach((key) => {
+        retained?.newsKeys.delete(key);
+        active?.injectedNewsEventKeys.delete(key);
+      });
+      records.injectedAchievementDisplayIds.forEach((id) => {
+        retained?.displayIds.delete(id);
+        active?.injectedAchievementDisplayIds.delete(id);
+      });
+      if (retained && retained.newsKeys.size === 0 && retained.displayIds.size === 0) {
+        retainedInjectedRecords.delete(appId);
+      }
+    }
   })()
     .catch((error) => {
       activityStore.m_setAppsLoading?.delete(appId);
@@ -688,9 +791,47 @@ function refreshMappedActivity(registration: ActivityRegistration): void {
       const pending = pendingActivityRefreshes.get(appId);
       if (pending) {
         pendingActivityRefreshes.delete(appId);
-        refreshMappedActivity(pending);
+        refreshMappedActivity(pending.registration, pending.options);
       }
     });
+}
+
+/** Removes active and warm-retained Sentinel data without touching native achievements or media. */
+export function clearNativeActivityAchievements(appId: number): void {
+  const active = activeRegistrations.get(appId);
+  const retained = retainedInjectedRecords.get(appId);
+  const records: InjectedActivityRecords = {
+    mappedAppId: appId,
+    injectedNewsEventKeys: new Set(retained?.newsKeys),
+    injectedAchievementDisplayIds: new Set(retained?.displayIds)
+  };
+  if (active) {
+    active.injectedNewsEventKeys.forEach((key) => records.injectedNewsEventKeys.add(key));
+    active.injectedAchievementDisplayIds.forEach((id) => records.injectedAchievementDisplayIds.add(id));
+    active.achievements = [];
+
+    if (!active.preservedEntry && nativePostGameStore) {
+      const appData = nativePostGameStore.m_mapAppData?.get(active.syntheticSessionKey);
+      if (appData) {
+        const media: RecentShortcutMedia = { screenshots: [], clips: [] };
+        for (const event of appData.m_session.GetSessionEvents()) {
+          if (event.m_screenshot) media.screenshots.push(event.m_screenshot);
+          if (event.m_clip) media.clips.push(event.m_clip);
+        }
+        populateSyntheticPostGameSession(
+          appData.m_session,
+          active,
+          nativePostGameStore.GetStartOfSessionTimestamp(active.syntheticSessionKey),
+          media
+        );
+        appData.m_postGameSummary = appData.m_session.HasSessionEvents() ? appData.m_session : null;
+      }
+    }
+  }
+  if (records.injectedNewsEventKeys.size === 0 && records.injectedAchievementDisplayIds.size === 0) return;
+  retainInjectedRecords(records);
+  stripInjectedRecords(appId, records.injectedNewsEventKeys, records.injectedAchievementDisplayIds);
+  refreshMappedActivity(records, { skipRefetch: true, rebuildCache: true });
 }
 
 function getShortcutScreenshotAppId(shortcutAppId: number): number {
@@ -850,6 +991,12 @@ function clearSyntheticPostGameSummary(registration: ActivityRegistration): void
   nativePostGameStore.m_mapAppData?.delete(registration.syntheticSessionKey);
 }
 
+/** Whether the shortcut already owns the mapped app’s Activity integration. */
+export function hasNativeActivityRegistration(shortcutAppId: number, mappedAppId: number): boolean {
+  const registration = activeRegistrations.get(mappedAppId);
+  return registration?.shortcutAppId === shortcutAppId && !registration.preservedEntry;
+}
+
 /** Registers one active shortcut route and prepares its isolated recent-session summary. */
 export function registerNativeActivity(input: ActivityRegistrationInput): () => void {
   const registration: ActivityRegistration = {
@@ -860,10 +1007,14 @@ export function registerNativeActivity(input: ActivityRegistrationInput): () => 
     injectedAchievementDisplayIds: new Set()
   };
 
+  if (registration.achievements.length === 0) clearNativeActivityAchievements(input.mappedAppId);
   const priorRegistration = activeRegistrations.get(input.mappedAppId);
   if (priorRegistration) {
+    // Replacement keeps the painted feed unless the empty-registration cleanup above
+    // explicitly requested a cache rebuild.
+    retainInjectedRecords(priorRegistration);
     clearSyntheticPostGameSummary(priorRegistration);
-    refreshMappedActivity(priorRegistration);
+    refreshMappedActivity(priorRegistration, { skipRefetch: true });
   }
   activeRegistrations.set(input.mappedAppId, registration);
   installPartnerEventHistoryPatch();
@@ -873,7 +1024,17 @@ export function registerNativeActivity(input: ActivityRegistrationInput): () => 
     if (activeRegistrations.get(input.mappedAppId)?.token !== registration.token) return;
     activeRegistrations.delete(input.mappedAppId);
     clearSyntheticPostGameSummary(registration);
-    refreshMappedActivity(registration);
+    // Mapping gone (removed while open): strip live records now while their identifiers
+    // exist. Warm-close keeps them painted; the removal hook handles closed pages.
+    if (!isMappingCurrent(registration.shortcutAppId, registration.mappedAppId)) {
+      stripInjectedRecords(
+        registration.mappedAppId,
+        registration.injectedNewsEventKeys,
+        registration.injectedAchievementDisplayIds
+      );
+    }
+    retainInjectedRecords(registration);
+    refreshMappedActivity(registration, { skipRefetch: true });
   };
 }
 
@@ -953,6 +1114,10 @@ export function installActivityPatch(): () => void {
       refreshMappedActivity(registration);
     }
     activeRegistrations.clear();
+    for (const [appId, retained] of retainedInjectedRecords) {
+      stripInjectedRecords(appId, retained.newsKeys, retained.displayIds);
+    }
+    retainedInjectedRecords.clear();
     for (const cleanup of cleanupCallbacks.reverse()) cleanup();
     nativePostGameStore = undefined;
     nativeGameRecordingService = undefined;

@@ -28,22 +28,21 @@ export function getSyncMappedAppDetails(appId: number): AppDetails | undefined {
 }
 
 /**
- * Session-shared details requests so parallel triggers and remounts attach to the ongoing load
- * instead of restarting it. Rejected requests are evicted so later callers retry.
+ * Share in-flight loads, but always prefer Steam's current details object. Settled promises
+ * must not pin old details after Steam replaces or evicts its store entry.
  */
 const sharedDetailsRequests = new Map<number, Promise<AppDetails>>();
 
 export function requestSharedMappedAppDetails(appId: number): Promise<AppDetails> {
+  const syncedDetails = getSyncMappedAppDetails(appId);
+  if (syncedDetails) return Promise.resolve(syncedDetails);
+
   const cachedRequest = sharedDetailsRequests.get(appId);
   if (cachedRequest) return cachedRequest;
 
-  const syncedDetails = getSyncMappedAppDetails(appId);
-  const request = (syncedDetails ? Promise.resolve(syncedDetails) : requestMappedAppDetails(appId)).catch(
-    (error: unknown) => {
-      if (sharedDetailsRequests.get(appId) === request) sharedDetailsRequests.delete(appId);
-      throw error;
-    }
-  );
+  const request = requestMappedAppDetails(appId).finally(() => {
+    if (sharedDetailsRequests.get(appId) === request) sharedDetailsRequests.delete(appId);
+  });
   sharedDetailsRequests.set(appId, request);
   return request;
 }
