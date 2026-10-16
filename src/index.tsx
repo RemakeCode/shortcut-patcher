@@ -14,6 +14,7 @@ import { requestSharedMappedAppDetails } from '@/shared/utils/mapped-app-details
 import { installActivityPatch } from '@/tabs/activity-tab/activity-patch';
 import { installNativeTabsDataPatch } from '@/tabs/native-tabs-data-patch';
 import { installAchievementRoutePatch } from '@/tabs/your-stuff-tab/achievement-route-patch';
+import { installAchievementQueryPatch } from '@/tabs/your-stuff-tab/achievement-query-patch';
 import { clearNativeAchievementData } from '@/tabs/your-stuff-tab/achievement-store-patch';
 
 const LOG_PREFIX = '[Game Shortcut Patcher]';
@@ -30,7 +31,12 @@ export default definePlugin(() => {
 
     if (uninstallMappingPatches || !getBackendStateSnapshot().state) return;
 
-    const cleanup = [installShortcutPlaytime(), installAchievementRoutePatch(), installActivityPatch()];
+    const cleanup = [
+      installShortcutPlaytime(),
+      installAchievementRoutePatch(),
+      installActivityPatch(),
+      installAchievementQueryPatch()
+    ];
     uninstallMappingPatches = () => cleanup.reverse().forEach((uninstall) => uninstall());
   };
 

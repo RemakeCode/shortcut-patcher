@@ -4,6 +4,9 @@
  * The marker distinguishes plugin data from genuine Steam data, survives Decky bundle
  * replacement in the same realm, and retains everything required to restore the original
  * MobX observable value without replacing its property descriptor.
+ *
+ * TODO: Remove this legacy app-details projection after achievement sets leave beta and
+ * all supported Steam achievement consumers have migrated to the new query format.
  */
 import type { AppAchievement, AppDetails } from '@decky/ui/dist/globals/steam-client/App';
 

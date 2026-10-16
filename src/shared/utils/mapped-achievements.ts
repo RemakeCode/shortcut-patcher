@@ -23,12 +23,23 @@ interface PublicAchievement {
   player_percent_unlocked?: unknown;
   min_progress_int?: unknown;
   max_progress_int?: unknown;
+  internal_key?: number;
+  groupid?: number;
+}
+
+interface PublicAchievementGroup {
+  groupid: number;
+  archived?: boolean;
+}
+
+interface PublicAchievementCatalog {
+  achievements: PublicAchievement[];
+  groups?: PublicAchievementGroup[];
+  schema_hash?: number;
 }
 
 interface GameAchievementsResponse {
-  response?: {
-    achievements?: PublicAchievement[];
-  };
+  response?: Partial<PublicAchievementCatalog>;
 }
 
 interface SentinelAchievementState {
@@ -55,13 +66,23 @@ export interface MappedAchievementData {
   route: AppAchievement[];
   sentinelMatched: boolean;
   snapshotKey: string;
+  query?: MappedAchievementQueryData;
+}
+
+/** Personal-state format consumed by Steam's achievement-set queries (October 2026 beta). */
+export interface MappedAchievementQueryData {
+  appid: number;
+  schema_hash: number;
+  achievements: Record<number, { internal_key: number; unlocked: boolean; unlock_time: number; progress: number }>;
+  groups: Record<number, { groupid: number; is_achievable: boolean }>;
 }
 
 interface MappedAchievementRequestOptions {
   refreshSentinel?: boolean;
 }
 
-const achievementCatalogRequests = new Map<number, Promise<PublicAchievement[]>>();
+const achievementCatalogRequests = new Map<number, Promise<PublicAchievementCatalog>>();
+const achievementDataListeners = new Set<(appId: number) => void>();
 let sentinelGamesRequest: Promise<SentinelGame[]> | undefined;
 let sentinelGamesSnapshot: SentinelGame[] | undefined;
 
@@ -76,7 +97,7 @@ function isPublicAchievement(value: PublicAchievement): boolean {
 }
 
 /** Successful public catalogs are reused by every mapped tab for the plugin session. */
-function requestPublicAchievementCatalog(appId: number): Promise<PublicAchievement[]> {
+function requestPublicAchievementCatalog(appId: number): Promise<PublicAchievementCatalog> {
   const cachedRequest = achievementCatalogRequests.get(appId);
   if (cachedRequest) return cachedRequest;
 
@@ -85,7 +106,7 @@ function requestPublicAchievementCatalog(appId: number): Promise<PublicAchieveme
     .then((payload) => {
       const achievements = payload.response?.achievements?.filter(isPublicAchievement) ?? [];
       if (achievements.length === 0) throw new Error('Steam public achievement catalog was unavailable');
-      return achievements;
+      return { ...payload.response, achievements };
     })
     .catch((error) => {
       achievementCatalogRequests.delete(appId);
@@ -167,14 +188,15 @@ function compareVisibleUnlockedAchievements(left: AppAchievement, right: AppAchi
 
 function createMappedAchievementData(
   appId: number,
-  catalog: PublicAchievement[],
+  catalog: PublicAchievementCatalog,
   sentinelGame?: SentinelGame
 ): MappedAchievementData {
   const sentinelStates = getSentinelStates(sentinelGame);
-  const achievements = catalog.map((achievement) =>
+  const achievements = catalog.achievements.map((achievement) =>
     createNativeAchievement(appId, achievement, sentinelStates.get(achievement.internal_name as string))
   );
   const unlocked = achievements.filter((achievement) => achievement.bAchieved);
+  const query = createAchievementQueryData(appId, catalog, achievements);
 
   return {
     details: {
@@ -185,8 +207,10 @@ function createMappedAchievementData(
       nAchieved: unlocked.length
     } as AppDetails['achievements'],
     route: achievements,
+    query,
     sentinelMatched: Boolean(sentinelGame),
-    snapshotKey: JSON.stringify(
+    snapshotKey: JSON.stringify([
+      query,
       achievements.map((achievement) => [
         achievement.strID,
         achievement.bAchieved,
@@ -196,8 +220,51 @@ function createMappedAchievementData(
         achievement.flMaxProgress,
         achievement.strImage
       ])
-    )
+    ])
   };
+}
+
+/** Converts the same merged snapshot used by Activity; Steam calculates set completion and archive visibility. */
+function createAchievementQueryData(
+  appId: number,
+  catalog: PublicAchievementCatalog,
+  achievements: AppAchievement[]
+): MappedAchievementQueryData | undefined {
+  // Older public schemas remain valid for the legacy adapter. Never invent numeric IDs for the new client.
+  if (
+    !Number.isSafeInteger(catalog.schema_hash) ||
+    !catalog.achievements.every(
+      (achievement) => Number.isSafeInteger(achievement.internal_key) && Number.isSafeInteger(achievement.groupid)
+    )
+  )
+    return undefined;
+
+  const groups = new Set(catalog.groups?.map((group) => group.groupid) ?? []);
+  const states: MappedAchievementQueryData['achievements'] = {};
+  catalog.achievements.forEach((definition, index) => {
+    const achievement = achievements[index];
+    groups.add(definition.groupid);
+    states[definition.internal_key] = {
+      internal_key: definition.internal_key,
+      unlocked: achievement.bAchieved,
+      unlock_time: achievement.rtUnlocked,
+      progress: achievement.flCurrentProgress
+    };
+  });
+  return {
+    appid: appId,
+    schema_hash: catalog.schema_hash,
+    achievements: states,
+    // Our fallback exposes the full catalog, matching Sentinel. Steam requires this flag even for base group 0.
+    // DLC ownership is not inferred here; Steam handles rendering and archived achievements from its schema.
+    groups: Object.fromEntries([...groups].map((groupid) => [groupid, { groupid, is_achievable: true }]))
+  };
+}
+
+/** Notifies native adapters when page-entry or session-end revalidation publishes a new shared snapshot. */
+export function subscribeMappedAchievementData(listener: (appId: number) => void): () => void {
+  achievementDataListeners.add(listener);
+  return () => achievementDataListeners.delete(listener);
 }
 
 /**
@@ -285,6 +352,7 @@ export function getSharedMappedAchievementDataRequest(
       if (sharedMappedAchievementDataRequests.get(key) !== request) return data;
       if (data.sentinelMatched || !includeSentinel || !latestMappedAchievementData.has(key)) {
         latestMappedAchievementData.set(key, data);
+        achievementDataListeners.forEach((listener) => listener(appId));
       }
       if (
         options.refreshSentinel &&

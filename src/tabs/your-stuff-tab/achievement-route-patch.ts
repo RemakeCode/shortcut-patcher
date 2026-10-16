@@ -14,7 +14,7 @@ import {
   getMappingsSnapshot,
   getPreservedMappingSnapshot
 } from '@/shared/backend-state/state-service';
-import { type MappedAchievementData, requestMappedAchievementData } from '@/shared/utils/mapped-achievements';
+import { type MappedAchievementData, getSharedMappedAchievementDataRequest } from '@/shared/utils/mapped-achievements';
 import { createPreservedAppOverview } from '@/shared/utils/mapped-app-overview';
 import {
   clearNativeAchievementDataForApp,
@@ -133,7 +133,7 @@ export function loadSavedAchievementData(appId: number): Promise<AppAchievement[
     existing?.includeUnlockedAchievements === settings.showUnlockedAchievements ? existing.request : undefined;
 
   if (!request) {
-    const cachedRequest: Promise<MappedAchievementData | undefined> = requestMappedAchievementData(
+    const cachedRequest: Promise<MappedAchievementData | undefined> = getSharedMappedAchievementDataRequest(
       appId,
       settings.showUnlockedAchievements
     ).catch((): undefined => {
@@ -355,6 +355,8 @@ function createAchievementPageData(achievements: AppAchievement[]): NativeAchiev
  * The first original values are retained so Decky reloads do not permanently modify SteamUI.
  */
 function setAchievementPageCache(appId: number, achievements: AppAchievement[]): boolean {
+  // TODO: Remove this legacy MobX adapter after achievement sets leave beta AND Steam's Activity
+  // achievement cards stop reading GetMyAchievements. The new page uses achievement-query-patch.ts.
   const store = resolveAchievementPageStore();
   if (!store) return false;
 
@@ -497,6 +499,8 @@ export function installAchievementRoutePatch(): () => void {
     ]?.original ?? currentOverviewMethod;
 
   const patchedMethod = async function (appId: string): Promise<AppAchievementResponse> {
+    // TODO: Retire the legacy API override after the beta rollout and migration of Activity cards.
+    // Keep it for current clients and beta consumers of GetMyAchievementsForApp until then.
     const numericAppId = Number(appId);
     let achievements = Number.isSafeInteger(numericAppId) ? getRouteAchievements(numericAppId) : undefined;
     if (!achievements && Number.isSafeInteger(numericAppId)) {
