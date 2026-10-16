@@ -11,7 +11,6 @@ import { getMappingsSnapshot } from '@/shared/backend-state/state-service';
 
 interface ArtworkSourceMarker {
   sourceOverview?: SteamAppOverview;
-  useOfficialArtwork?: boolean;
 }
 
 interface ArtworkAwareOverview extends SteamAppOverview {
@@ -62,17 +61,6 @@ export function setShortcutArtworkSource<T extends SteamAppOverview>(
   return mappedOverview;
 }
 
-/** Explicitly opts a mapped overview out of the hydrated mapping artwork fallback. */
-export function useOfficialArtworkSource<T extends SteamAppOverview>(mappedOverview: T): T {
-  Object.defineProperty(mappedOverview, ARTWORK_SOURCE_MARKER, {
-    configurable: false,
-    enumerable: false,
-    value: { useOfficialArtwork: true },
-    writable: false
-  });
-  return mappedOverview;
-}
-
 function getArtworkMarker(overview: SteamAppOverview): ArtworkSourceMarker | undefined {
   return (overview as unknown as { [key: symbol]: ArtworkSourceMarker | undefined })[ARTWORK_SOURCE_MARKER];
 }
@@ -96,7 +84,6 @@ function getArtworkSource(
   overview: SteamAppOverview
 ): SteamAppOverview | undefined {
   const marker = getArtworkMarker(overview);
-  if (marker?.useOfficialArtwork) return undefined;
   if (hasCustomArtwork(marker?.sourceOverview)) return marker.sourceOverview;
   return getMappedShortcutArtworkSource(appStore, overview);
 }

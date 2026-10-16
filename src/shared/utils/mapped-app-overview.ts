@@ -1,13 +1,12 @@
 /** Shared utility for mapped app overviews that never mutates Steam's global store or source shortcut. */
 import type { AppDetails, SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
-import { setShortcutArtworkSource, useOfficialArtworkSource } from '@/shared/shortcut-custom-artwork';
+import { setShortcutArtworkSource } from '@/shared/shortcut-custom-artwork';
 import type { ShortcutPlaytimeSnapshot } from '@/shared/shortcut-playtime';
 import { STEAM_APP_TYPE_GAME } from '@/shared/utils/utils';
 
 interface MappedAppOverviewOptions {
   communityIconHash?: string;
   compatPacked?: number;
-  preserveShortcutArtwork?: boolean;
   shortcutPlaytime?: ShortcutPlaytimeSnapshot;
   storeCategoryIds?: number[];
 }
@@ -98,13 +97,7 @@ export function requestSharedMappedStoreMetadata(appId: number): Promise<MappedS
 export function createMappedAppOverview<T extends SteamAppOverview>(
   sourceOverview: T,
   details: AppDetails,
-  {
-    communityIconHash,
-    compatPacked,
-    preserveShortcutArtwork = true,
-    shortcutPlaytime,
-    storeCategoryIds
-  }: MappedAppOverviewOptions = {}
+  { communityIconHash, compatPacked, shortcutPlaytime, storeCategoryIds }: MappedAppOverviewOptions = {}
 ): T {
   const mappedOverview = Object.create(
     Object.getPrototypeOf(sourceOverview),
@@ -132,13 +125,8 @@ export function createMappedAppOverview<T extends SteamAppOverview>(
           icon_data: undefined,
           icon_data_format: undefined
         }
-      : {}),
-    // This clone begins with shortcut fields. An official-artwork consumer must not inherit the
-    // shortcut's custom-image timestamp, or Steam will still attempt custom mapped-ID URLs.
-    ...(preserveShortcutArtwork ? {} : { rt_custom_image_mtime: 0 })
+      : {})
   });
 
-  return preserveShortcutArtwork
-    ? setShortcutArtworkSource(mappedOverview, sourceOverview)
-    : useOfficialArtworkSource(mappedOverview);
+  return setShortcutArtworkSource(mappedOverview, sourceOverview);
 }
