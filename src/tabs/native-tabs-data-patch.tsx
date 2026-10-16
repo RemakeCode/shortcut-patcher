@@ -439,10 +439,6 @@ function isAppDetailsBodyElement(value: unknown): value is ReactElement<AppDetai
   if (!props.overview || !props.details || !Object.prototype.hasOwnProperty.call(props, 'setSections')) return false;
 
   const source = getElementSource(value.type);
-  if (source.includes('WhatsNew') && source.includes('YourStuff') && source.includes('setSections')) return true;
-
-  // Newer Steam clients build the tab definitions in a helper, outside this component's source.
-  // Identify the App Details tab controller by its data and header/navigation contract instead.
   return (
     Object.prototype.hasOwnProperty.call(props, 'fnOnCancelFromTabHeader') &&
     source.includes('details.unAppID') &&

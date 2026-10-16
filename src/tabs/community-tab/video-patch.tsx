@@ -14,7 +14,6 @@ const YOUTUBE_PLAYER_MODAL_STYLE = `
 
 interface NativeCommunityVideoInstance {
   props?: {
-    video?: unknown;
     strVideoID?: unknown;
   };
 }
@@ -264,7 +263,7 @@ export function installCommunityVideoPatch(appId: number): () => void {
     const patchedPlayVideo: NativeCommunityVideoMethod = function (...args) {
       if (!this || !isCurrentRouteEligible()) return callOriginalPlayVideo(this, args);
 
-      const videoId = this.props?.video ?? this.props?.strVideoID;
+      const videoId = this.props?.strVideoID;
       const normalizedVideoId = typeof videoId === 'string' ? videoId.trim() : '';
       if (!normalizedVideoId) return callOriginalPlayVideo(this, args);
 
