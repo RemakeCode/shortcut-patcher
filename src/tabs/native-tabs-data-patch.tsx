@@ -1074,28 +1074,24 @@ function createRouteRenderWrapper(): (render: AppDetailsRenderFunction) => AppDe
             !isShortcut && Number.isSafeInteger(appId) ? getPreservedMappingSnapshot(String(appId)) : undefined;
           const mapping = shortcutMapping ?? preservedMapping;
           const steamAppId = mapping ? parseSteamAppId(mapping.steamAppId) : null;
-          if (!mapping || steamAppId === null) {
-            return useBigPictureYouTubeFallback && isGameOverview(rootOverview)
-              ? createElement(
-                  Fragment,
-                  null,
-                  createElement(NativeCommunityVideoFallbackHost, { appId: appId as number }),
-                  tree
-                )
+          const hasValidMapping = !!mapping && steamAppId !== null;
+          const presentedTree =
+            mapping && steamAppId !== null
+              ? replaceAppDetailsBody(tree, Number(mapping.shortcutAppId), steamAppId, mapping === preservedMapping)
+                  .node
               : tree;
-          }
 
-          const preservedEntry = mapping === preservedMapping;
-          const result = replaceAppDetailsBody(tree, Number(mapping.shortcutAppId), steamAppId, preservedEntry);
-          if (preservedEntry) return result.node;
+          // Mapped shortcuts always use the fallback. Steam games, including preserved entries,
+          // follow the setting and register under the AppID of the current page.
+          const useVideoFallback =
+            (hasValidMapping && !!shortcutMapping) || (useBigPictureYouTubeFallback && isGameOverview(rootOverview));
+          if (!useVideoFallback) return presentedTree;
 
-          // The video fallback is always mounted for mapped shortcuts; the setting gates only
-          // ordinary Steam games.
           return createElement(
             Fragment,
             null,
-            createElement(NativeCommunityVideoFallbackHost, { appId: Number(mapping.shortcutAppId) }),
-            result.node
+            createElement(NativeCommunityVideoFallbackHost, { appId: appId as number }),
+            presentedTree
           );
         };
         rootWrappers.set(NativeAppDetailsRoot, PatchedAppDetailsRoot);
