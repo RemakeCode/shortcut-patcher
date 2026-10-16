@@ -117,7 +117,6 @@ export function createMappedAppOverview<T extends SteamAppOverview>(
     sort_as: details.strDisplayName.toLocaleLowerCase(),
     app_type: STEAM_APP_TYPE_GAME,
     canonicalAppType: STEAM_APP_TYPE_GAME,
-    visible_in_game_list: false,
     subscribed_to: details.bIsSubscribedTo,
     minutes_playtime_forever: shortcutPlaytime?.minutesForever ?? details.nPlaytimeForever,
     ...(shortcutPlaytime ? { minutes_playtime_last_two_weeks: shortcutPlaytime.minutesLastTwoWeeks } : {}),
