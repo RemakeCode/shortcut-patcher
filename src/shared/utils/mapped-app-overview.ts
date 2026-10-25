@@ -34,11 +34,24 @@ export interface MappedStoreMetadata {
   storeCategoryIds: number[];
 }
 
+/** Snapshot native fields without retaining MobX accessors or its symbol-keyed administration. */
+function snapshotAppOverview<T extends SteamAppOverview>(overview: T): T {
+  const properties = Object.fromEntries(
+    Object.getOwnPropertyNames(overview).map((name) => [
+      name,
+      {
+        configurable: true,
+        enumerable: Object.prototype.propertyIsEnumerable.call(overview, name),
+        value: Reflect.get(overview, name),
+        writable: true
+      }
+    ])
+  );
+  return Object.create(Object.getPrototypeOf(overview), properties) as T;
+}
+
 export function createPreservedAppOverview<T extends SteamAppOverview>(overview: T, playtime: number): T {
-  const preservedOverview = Object.create(
-    Object.getPrototypeOf(overview),
-    Object.getOwnPropertyDescriptors(overview)
-  ) as T;
+  const preservedOverview = snapshotAppOverview(overview);
   if (Number.isSafeInteger(playtime) && playtime > 0 && !(overview.minutes_playtime_forever > 0)) {
     preservedOverview.minutes_playtime_forever = playtime;
   }
@@ -99,10 +112,7 @@ export function createMappedAppOverview<T extends SteamAppOverview>(
   details: AppDetails,
   { communityIconHash, compatPacked, shortcutPlaytime, storeCategoryIds }: MappedAppOverviewOptions = {}
 ): T {
-  const mappedOverview = Object.create(
-    Object.getPrototypeOf(sourceOverview),
-    Object.getOwnPropertyDescriptors(sourceOverview)
-  ) as T;
+  const mappedOverview = snapshotAppOverview(sourceOverview);
 
   Object.assign(mappedOverview, {
     appid: details.unAppID,
