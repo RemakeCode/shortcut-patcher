@@ -2,6 +2,7 @@ import { BsController } from 'react-icons/bs';
 import { definePlugin, routerHook } from '@decky/api';
 import { Marquee } from '@decky/ui';
 import MainPage from '@/main';
+import { installHomePatch } from '@/home/home-patch';
 import Mappings, { MAPPINGS_ROUTE } from '@/pages/mappings';
 import {
   getBackendStateSnapshot,
@@ -45,6 +46,7 @@ export default definePlugin(() => {
   // to backend state and swaps in mapped data live once hydration arrives. Gating it would leave
   // a cold first open unpatched until the page is reopened.
   const uninstallNativeTabsDataPatch = installNativeTabsDataPatch();
+  const uninstallHomePatch = installHomePatch();
 
   const unsubscribeBackendState = subscribeBackendState(installMappingPatchesWhenReady);
   // Warm Steam's details cache for mapped apps right after hydration so the first tab
@@ -74,6 +76,7 @@ export default definePlugin(() => {
       unsubscribeBackendState();
       uninstallMappingPatches?.();
       uninstallNativeTabsDataPatch();
+      uninstallHomePatch();
       clearNativeAchievementData();
       routerHook.removeRoute(MAPPINGS_ROUTE);
       console.log(`${LOG_PREFIX} unmounting`);
