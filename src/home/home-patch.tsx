@@ -2,6 +2,7 @@ import { createElement, cloneElement, isValidElement, memo, useSyncExternalStore
 import type { NamedExoticComponent, ReactElement, ReactNode } from 'react';
 import { routerHook, type RoutePatch } from '@decky/api';
 import { getMappingsSnapshot, subscribeBackendState } from '@/shared/backend-state/state-service';
+import { getShortcutPlaytimeRevision, subscribeShortcutPlaytime } from '@/shared/shortcut-playtime';
 import { getFunctionSource, parseSteamAppId } from '@/shared/utils/utils';
 
 const HOME_ROUTE = '/library/home';
@@ -122,6 +123,7 @@ export function installHomePatch(): () => void {
       if (!wrapped) {
         const Section: NativeFunction = (props) => {
           useSyncExternalStore(subscribe, getSnapshot);
+          useSyncExternalStore(subscribeShortcutPlaytime, getShortcutPlaytimeRevision);
           return filterInputs(original(props));
         };
         wrapped = memo(Section, (element.type as unknown as MemoType).compare);

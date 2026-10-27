@@ -371,6 +371,8 @@ export function installShortcutPlaytime(): () => void {
         };
         const previous = snapshots.get(appId);
         snapshots.set(appId, snapshot);
+        // Home subscribers must read the projected overview when the revision changes.
+        if (enabled) apply(appId, snapshot);
         if (
           !previous ||
           previous.minutesForever !== snapshot.minutesForever ||
@@ -378,7 +380,6 @@ export function installShortcutPlaytime(): () => void {
         ) {
           publish();
         }
-        if (enabled) apply(appId, snapshot);
 
         const mapping = getBackendStateSnapshot().state.mappings.find(
           (candidate) => candidate.shortcutAppId === String(appId)
