@@ -86,7 +86,7 @@ function isMinuteCount(value: unknown): value is number {
 
 /** Installs shortcut playtime hydration and returns its ownership-safe cleanup. */
 export function installShortcutPlaytime(): () => void {
-  const appStore = window.appStore as typeof window.appStore & LiveAppStore;
+  const appStore: LiveAppStore = window.appStore;
   const appMap = appStore.m_mapApps;
   if (!appMap || !Array.isArray(appStore.allApps)) {
     console.warn(`${LOG_PREFIX} Steam's live app store is unavailable`);
@@ -103,7 +103,6 @@ export function installShortcutPlaytime(): () => void {
   let disposed = false;
   let notifyingSteam = false;
   let repairTimer: number | undefined;
-  let unregisterAppLifetimeNotifications: (() => void) | undefined;
 
   if (snapshots.size > 0) {
     snapshots.clear();
@@ -373,11 +372,11 @@ export function installShortcutPlaytime(): () => void {
         snapshots.set(appId, snapshot);
         // Home subscribers must read the projected overview when the revision changes.
         if (enabled) apply(appId, snapshot);
-        if (
+        const snapshotChanged =
           !previous ||
           previous.minutesForever !== snapshot.minutesForever ||
-          previous.minutesLastTwoWeeks !== snapshot.minutesLastTwoWeeks
-        ) {
+          previous.minutesLastTwoWeeks !== snapshot.minutesLastTwoWeeks;
+        if (snapshotChanged) {
           publish();
         }
 
@@ -446,11 +445,6 @@ export function installShortcutPlaytime(): () => void {
     reconcilePreservedEntries();
   };
 
-  const handleAppLifetimeNotification = ({ unAppID, bRunning }: { unAppID: number; bRunning: boolean }): void => {
-    if (bRunning || !Number.isSafeInteger(unAppID) || !isShortcut(getOverview(unAppID))) return;
-    refresh(unAppID);
-  };
-
   const originalSet = appMap.set;
   const originalDelete = appMap.delete;
   const patchedSet = function (this: AppMap, appId: number, overview: SteamAppOverview): unknown {
@@ -498,17 +492,9 @@ export function installShortcutPlaytime(): () => void {
   const unsubscribe = subscribeBackendState(syncSetting);
   syncSetting();
 
-  try {
-    const registration = SteamClient.GameSessions.RegisterForAppLifetimeNotifications(handleAppLifetimeNotification);
-    unregisterAppLifetimeNotifications = () => registration.unregister();
-  } catch (error) {
-    console.warn(`${LOG_PREFIX} app lifetime notifications are unavailable`, error);
-  }
-
   return () => {
     disposed = true;
     unsubscribe();
-    unregisterAppLifetimeNotifications?.();
     enabled = false;
     stopProjection();
     if (appMap.set === patchedSet) appMap.set = originalSet;

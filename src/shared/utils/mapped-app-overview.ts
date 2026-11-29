@@ -1,6 +1,6 @@
 /** Shared utility for mapped app overviews that never mutates Steam's global store or source shortcut. */
 import type { AppDetails, SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
-import { setShortcutArtworkSource } from '@/shared/shortcut-custom-artwork';
+import { getMappedArtworkMetadata, setShortcutArtworkSource } from '@/shared/shortcut-custom-artwork';
 import type { ShortcutPlaytimeSnapshot } from '@/shared/shortcut-playtime';
 import { STEAM_APP_TYPE_GAME } from '@/shared/utils/utils';
 
@@ -115,6 +115,7 @@ export function createMappedAppOverview<T extends SteamAppOverview>(
   const mappedOverview = snapshotAppOverview(sourceOverview);
 
   Object.assign(mappedOverview, {
+    ...getMappedArtworkMetadata(details.unAppID),
     appid: details.unAppID,
     display_name: details.strDisplayName,
     sort_as: details.strDisplayName.toLocaleLowerCase(),

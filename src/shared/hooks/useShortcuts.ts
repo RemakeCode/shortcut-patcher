@@ -17,7 +17,7 @@ export const useShortcuts = ({ unmappedOnly = false }: UseShortcutsOptions = {})
 
   useEffect(() => {
     const refresh = () => {
-      const allApps = (window.appStore as Record<string, unknown>).allApps as Record<string, unknown>[] | undefined;
+      const allApps = window.appStore.allApps;
       if (!Array.isArray(allApps)) {
         setShortcuts([]);
         return;
@@ -28,7 +28,7 @@ export const useShortcuts = ({ unmappedOnly = false }: UseShortcutsOptions = {})
         if (app.app_type === STEAM_APP_TYPE_SHORTCUT) {
           result.push({
             appid: String(app.appid),
-            display_name: typeof app.display_name === 'string' ? (app.display_name as string) : `App ${app.appid}`
+            display_name: typeof app.display_name === 'string' ? app.display_name : `App ${app.appid}`
           });
         }
       }

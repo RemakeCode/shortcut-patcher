@@ -1,5 +1,5 @@
 import { createElement, useEffect, useRef, useState } from 'react';
-import { findModuleDetailsByExport, Focusable, GamepadButton, ModalRoot, showModal } from '@decky/ui';
+import { findModuleExport, findVar, Focusable, GamepadButton, ModalRoot, showModal } from '@decky/ui';
 
 const LOG_PREFIX = '[Game Shortcut Patcher][Community Video]';
 const YOUTUBE_PLAYER_MODAL_CLASS = 'gsp-youtube-player-modal';
@@ -222,13 +222,14 @@ function openYouTubePlayer(videoId: string): void {
 function resolveNativeCommunityVideoComponent(): NativeCommunityVideoConstructor | undefined {
   if (cachedNativeCommunityVideoComponent) return cachedNativeCommunityVideoComponent;
 
-  const [, videoComponent] = findModuleDetailsByExport(isNativeCommunityVideoComponent, 2);
+  const videoComponent: NativeCommunityVideoConstructor | undefined =
+    findModuleExport(isNativeCommunityVideoComponent) ?? findVar(isNativeCommunityVideoComponent);
   if (!videoComponent) {
     warnResolutionFailure('Steam Community video component was not found');
     return undefined;
   }
 
-  cachedNativeCommunityVideoComponent = videoComponent as NativeCommunityVideoConstructor;
+  cachedNativeCommunityVideoComponent = videoComponent;
   return cachedNativeCommunityVideoComponent;
 }
 

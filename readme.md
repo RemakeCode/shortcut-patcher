@@ -5,6 +5,10 @@ and lifetime playtime are stored locally by the Go backend in `~/.local/share/ga
 captured after mapped shortcut sessions and is not uploaded to Steam Cloud or restored automatically on another
 device.
 
+## Compatibility
+
+Requires Decky Loader 4.0.0-pre1 or later and a Steam client that uses the ES-module UI.
+
 ## Sentinel achievements
 
 Turning off `Show Unlocked Achievements from Sentinel` removes GSP-injected achievement events and display data

@@ -13,7 +13,7 @@ import {
 } from 'react';
 import type { ComponentType, ReactElement, ReactNode } from 'react';
 import { routerHook, type RoutePatch } from '@decky/api';
-import { findModuleExport } from '@decky/ui';
+import { findModuleExport, findVar } from '@decky/ui';
 import type { AppDetails, SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
 import {
   getBackendStateSnapshot,
@@ -274,7 +274,8 @@ function buildMappedSectionData(
 function ensureNativeSectionPatch(): void {
   if (sectionPatchCleanup) return;
 
-  const component = findModuleExport(isAppDetailsBodyComponent);
+  const component: AppDetailsBodyComponent | undefined =
+    findModuleExport(isAppDetailsBodyComponent) ?? findVar(isAppDetailsBodyComponent);
   const currentMethod = component?.prototype.GetSections;
   if (!component || typeof currentMethod !== 'function') {
     if (!didWarnSectionComponentMissing) {

@@ -3,7 +3,7 @@
  * grouping, sorting, completion, and archive rules remain Steam's native implementation.
  * The legacy adapter is still needed by stable clients and beta Activity achievement cards.
  */
-import { findModule } from '@decky/ui';
+import { findModuleExport, findVar } from '@decky/ui';
 import {
   getMappingsSnapshot,
   getPreservedMappingSnapshot,
@@ -51,11 +51,6 @@ interface QueryClient {
   setQueryData(key: unknown[], data: unknown): unknown;
 }
 
-interface SteamWebpackRequire {
-  (id: string): unknown;
-  m: Record<string, { toString(): string }>;
-}
-
 interface OwnedQuery {
   original: QueryState;
   value: unknown;
@@ -74,51 +69,19 @@ function isQueryClient(value: unknown): value is QueryClient {
   );
 }
 
-function findQueryClient(exports: unknown): QueryClient | undefined {
-  if (isQueryClient(exports)) return exports;
-  if (!exports || typeof exports !== 'object') return undefined;
-  return Object.values(exports).find(isQueryClient);
+function isUserAchievementKey(value: unknown): value is (appId: number, steamId: string) => unknown {
+  return typeof value === 'function' && /["'`]user_achievements["'`]/.test(value.toString());
 }
 
-/** Feature detection, not branch/version detection: stable clients may also contain a generic query client. */
 function resolveAchievementQueryCache(): QueryCache | undefined {
-  let require: SteamWebpackRequire | undefined;
-  window.webpackChunksteamui.push([
-    [Symbol('gsp-achievement-queries')],
-    {},
-    (runtime: SteamWebpackRequire) => {
-      require = runtime;
-    }
-  ]);
-  if (!require) return undefined;
-
-  const contractId = Object.keys(require.m).find((id) => {
-    const source = require.m[id].toString();
-    return ['GetGameAchievements', 'GetUserAchievements', 'user_achievements', 'schema_hash'].every((marker) =>
-      source.includes(marker)
-    );
-  });
-  if (!contractId) return undefined;
-  const contract = require(contractId);
-  if (!contract || typeof contract !== 'object') return undefined;
-  const userKey = Object.values(contract).find(
-    (value) => typeof value === 'function' && /["']user_achievements["']/.test(value.toString())
-  ) as ((appId: number, steamId: string) => unknown) | undefined;
+  const userKey = findModuleExport(isUserAchievementKey) ?? findVar(isUserAchievementKey);
   if (
     JSON.stringify(userKey?.(1, 'gsp-probe')) !== JSON.stringify(['achievements', 1, 'user_achievements', 'gsp-probe'])
   ) {
     return undefined;
   }
 
-  let client = findQueryClient(findModule((candidate) => Boolean(findQueryClient(candidate))));
-  if (!client) {
-    // Decky's module snapshot can precede the lazy achievement page. Avoid minified module/export IDs.
-    const clientId = Object.keys(require.m).find((id) => {
-      const source = require.m[id].toString();
-      return source.includes('ReactQueryDevtools') && source.includes('defaultOptions') && source.includes('staleTime');
-    });
-    if (clientId) client = findQueryClient(require(clientId));
-  }
+  const client: QueryClient | undefined = findModuleExport(isQueryClient) ?? findVar(isQueryClient);
   const cache = client?.getQueryCache();
   return cache && typeof cache.getAll === 'function' && typeof cache.subscribe === 'function' ? cache : undefined;
 }

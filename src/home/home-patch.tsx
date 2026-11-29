@@ -113,7 +113,7 @@ export function installHomePatch(): () => void {
       const original = getNativeFunction(element.type);
       const source = getFunctionSource(original);
       if (
-        !source.includes('RecentGamesContainer') ||
+        !source.includes('#Showcase_RecentGames') ||
         !source.includes('JSON.parse') ||
         !source.includes('showBackground')
       )
@@ -139,7 +139,7 @@ export function installHomePatch(): () => void {
     if (!active || !isValidElement<NativeProps>(tree)) return tree;
     const original = getNativeFunction(tree.type);
     const source = getFunctionSource(original);
-    if (!source.includes('HomeTabsActive') || !source.includes('RecentSection') || !source.includes('TabbedContent')) {
+    if (!source.includes('HomeTabsActive') || !source.includes('HomeActiveTab') || !source.includes('showBackground')) {
       warn('Home root not found');
       return tree;
     }
@@ -153,6 +153,11 @@ export function installHomePatch(): () => void {
 
   const patch: RoutePatch = (route) => {
     const child = route.children;
+    if (active && isValidElement<NativeProps>(child) && typeof child.type === 'object') {
+      const wrappedRoot = wrapRoot(child);
+      return wrappedRoot === child ? route : { ...route, children: wrappedRoot };
+    }
+
     if (
       !active ||
       !isValidElement<NativeProps>(child) ||

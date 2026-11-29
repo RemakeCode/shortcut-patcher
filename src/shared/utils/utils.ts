@@ -20,7 +20,7 @@ export function getNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(number) ? number : fallback;
 }
 
-/** Returns source text only for callable values used in Steam webpack discovery. */
+/** Returns source text only for callable values used in Steam module discovery. */
 export function getFunctionSource(value: unknown): string {
   return typeof value === 'function' ? Function.prototype.toString.call(value) : '';
 }

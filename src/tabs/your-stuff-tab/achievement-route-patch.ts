@@ -7,7 +7,7 @@
  * Every patched method and replaced cache entry is restored during plugin teardown.
  */
 import type { AppAchievement, AppAchievementResponse, SteamAppOverview } from '@decky/ui/dist/globals/steam-client/App';
-import { findModule } from '@decky/ui';
+import { findModuleExport, findVar } from '@decky/ui';
 import { EResult } from '@decky/ui/dist/globals/steam-client/shared';
 import {
   getBackendStateSnapshot,
@@ -69,11 +69,6 @@ interface MutableMapLike<Key, Value> {
   set(key: Key, value: Value): unknown;
   has(key: Key): boolean;
   delete(key: Key): boolean;
-}
-
-interface SteamWebpackRequire {
-  (moduleId: string): unknown;
-  m: Record<string, { toString(): string }>;
 }
 
 interface OriginalAchievementPageCache {
@@ -286,50 +281,9 @@ function isMutableMapLike(value: unknown): value is MutableMapLike<unknown, unkn
   );
 }
 
-function findAchievementPageStoreInModule(moduleExports: unknown): NativeAchievementPageStore | undefined {
-  if (!moduleExports || typeof moduleExports !== 'object') return undefined;
-  return Object.values(moduleExports).find(isAchievementPageStore);
-}
-
-/**
- * Searches Steam's live webpack factories when Decky's startup module snapshot missed the
- * lazily loaded achievement module. Source markers are used instead of the current module ID.
- */
-function resolveAchievementPageStoreFromRuntime(): NativeAchievementPageStore | undefined {
-  let webpackRequire: SteamWebpackRequire | undefined;
-  const probeId = Symbol('game-shortcut-patcher-achievement-store');
-
-  window.webpackChunksteamui.push([
-    [probeId],
-    {},
-    (require: SteamWebpackRequire) => {
-      webpackRequire = require;
-    }
-  ]);
-
-  if (!webpackRequire) return undefined;
-
-  const moduleId = Object.keys(webpackRequire.m).find((candidateId) => {
-    const source = webpackRequire?.m[candidateId]?.toString() ?? '';
-    return (
-      source.includes('m_mapMyAchievements') &&
-      source.includes('m_mapGlobalAchievements') &&
-      source.includes('GetMyAchievementsForApp')
-    );
-  });
-
-  return moduleId ? findAchievementPageStoreInModule(webpackRequire(moduleId)) : undefined;
-}
-
 /** Resolves and caches the live Steam AchievementStore used by the full achievement page. */
 function resolveAchievementPageStore(): NativeAchievementPageStore | undefined {
-  if (cachedAchievementPageStore) return cachedAchievementPageStore;
-
-  const moduleExports = findModule((candidate) => {
-    return Boolean(candidate && typeof candidate === 'object' && Object.values(candidate).some(isAchievementPageStore));
-  });
-  cachedAchievementPageStore =
-    findAchievementPageStoreInModule(moduleExports) ?? resolveAchievementPageStoreFromRuntime();
+  cachedAchievementPageStore ??= findModuleExport(isAchievementPageStore) ?? findVar(isAchievementPageStore);
   return cachedAchievementPageStore;
 }
 

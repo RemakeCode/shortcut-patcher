@@ -8,7 +8,7 @@
  */
 import type { AppAchievement } from '@decky/ui/dist/globals/steam-client/App';
 import type { Screenshot } from '@decky/ui/dist/globals/steam-client/Screenshots';
-import { findModuleExport } from '@decky/ui';
+import { findModuleExport, findVar } from '@decky/ui';
 import { getPreservedMappingSnapshot, isMappingCurrent } from '@/shared/backend-state/state-service';
 import { hasPopulatedNativeAchievementData } from '@/tabs/your-stuff-tab/achievement-store-patch';
 
@@ -219,11 +219,6 @@ interface NativeAppDetailsCache {
   SetCachedDataForApp(appId: number, key: unknown, version: number, data: unknown): Promise<unknown>;
 }
 
-interface SteamWebpackRequire {
-  (moduleId: string): unknown;
-  m: Record<string, { toString(): string }>;
-}
-
 interface MethodPatchMarker<Method> {
   original: Method;
 }
@@ -261,8 +256,6 @@ interface RouterHistoryPatch {
 const activeRegistrations = new Map<number, ActivityRegistration>();
 let nativePostGameStore: NativePostGameStore | undefined;
 let nativeGameRecordingService: NativeGameRecordingService | undefined;
-let nativeActivityStore: NativeActivityStore | undefined;
-let nativeAppDetailsCache: NativeAppDetailsCache | undefined;
 const activityRefreshTokens = new Map<number, symbol>();
 const pendingActivityRefreshes = new Map<
   number,
@@ -484,24 +477,28 @@ function mergeAchievementEvents(
   }
 }
 
+function isUserNewsService(value: unknown): value is NativeUserNewsService {
+  if (!value || typeof value !== 'object') return false;
+  const method = (value as Partial<NativeUserNewsService>).GetUserNews;
+  return typeof method === 'function' && method.toString().includes('UserNews.GetUserNews#1');
+}
+
 function resolveUserNewsService(): NativeUserNewsService | undefined {
-  return findModuleExport((value: unknown) => {
-    if (!value || typeof value !== 'object') return false;
-    const method = (value as Partial<NativeUserNewsService>).GetUserNews;
-    return typeof method === 'function' && method.toString().includes('UserNews.GetUserNews#1');
-  }) as NativeUserNewsService | undefined;
+  return findModuleExport(isUserNewsService) ?? findVar(isUserNewsService);
+}
+
+function isPostGameStore(value: unknown): value is NativePostGameStore {
+  if (!value || typeof value !== 'object') return false;
+  const store = value as Partial<NativePostGameStore>;
+  return (
+    typeof store.GetOrCreateAppData === 'function' &&
+    typeof store.GetPostGameSummary === 'function' &&
+    typeof store.GetStartOfSessionTimestamp === 'function'
+  );
 }
 
 function resolvePostGameStore(): NativePostGameStore | undefined {
-  return findModuleExport((value: unknown) => {
-    if (!value || typeof value !== 'object') return false;
-    const store = value as Partial<NativePostGameStore>;
-    return (
-      typeof store.GetOrCreateAppData === 'function' &&
-      typeof store.GetPostGameSummary === 'function' &&
-      typeof store.GetStartOfSessionTimestamp === 'function'
-    );
-  }) as NativePostGameStore | undefined;
+  return findModuleExport(isPostGameStore) ?? findVar(isPostGameStore);
 }
 
 function isGameRecordingService(value: unknown): value is NativeGameRecordingService {
@@ -538,55 +535,18 @@ function isAppDetailsCache(value: unknown): value is NativeAppDetailsCache {
   return isMutableMapLike(cache.m_mapAppDetailsCache) && typeof cache.SetCachedDataForApp === 'function';
 }
 
-/** Finds a singleton from a Steam module loaded after Decky's startup module snapshot. */
-function findRuntimeSteamSingleton<T>(sourceMarker: string, matches: (value: unknown) => value is T): T | undefined {
-  let webpackRequire: SteamWebpackRequire | undefined;
-  const probeId = Symbol('game-shortcut-patcher-activity-store');
-
-  window.webpackChunksteamui.push([
-    [probeId],
-    {},
-    (require: SteamWebpackRequire) => {
-      webpackRequire = require;
-    }
-  ]);
-
-  if (!webpackRequire) return undefined;
-  const moduleId = Object.keys(webpackRequire.m).find((candidateId) =>
-    webpackRequire?.m[candidateId]?.toString().includes(sourceMarker)
-  );
-  if (!moduleId) return undefined;
-
-  const exports = webpackRequire(moduleId);
-  if (matches(exports)) return exports;
-  if (!exports || typeof exports !== 'object') return undefined;
-  return Object.values(exports).find(matches);
-}
-
 function resolveActivityStore(): NativeActivityStore | undefined {
-  if (nativeActivityStore) return nativeActivityStore;
-
-  nativeActivityStore =
-    (findModuleExport(isActivityStore) as NativeActivityStore | undefined) ??
-    findRuntimeSteamSingleton('FetchLatestActivityFromServer', isActivityStore);
-  return nativeActivityStore;
+  const store = (window as Window & { appActivityStore?: unknown }).appActivityStore;
+  return isActivityStore(store) ? store : undefined;
 }
 
 function resolveAppDetailsCache(): NativeAppDetailsCache | undefined {
-  if (nativeAppDetailsCache) return nativeAppDetailsCache;
-
-  nativeAppDetailsCache =
-    (findModuleExport(isAppDetailsCache) as NativeAppDetailsCache | undefined) ??
-    findRuntimeSteamSingleton('SetCachedDataForApp', isAppDetailsCache);
-  return nativeAppDetailsCache;
+  const cache = (window as Window & { appDetailsCache?: unknown }).appDetailsCache;
+  return isAppDetailsCache(cache) ? cache : undefined;
 }
 
 function resolveGameRecordingService(): NativeGameRecordingService | undefined {
-  if (nativeGameRecordingService) return nativeGameRecordingService;
-
-  nativeGameRecordingService =
-    (findModuleExport(isGameRecordingService) as NativeGameRecordingService | undefined) ??
-    findRuntimeSteamSingleton('GameRecording.GetClips#1', isGameRecordingService);
+  nativeGameRecordingService ??= findModuleExport(isGameRecordingService) ?? findVar(isGameRecordingService);
   return nativeGameRecordingService;
 }
 
@@ -1121,7 +1081,5 @@ export function installActivityPatch(): () => void {
     for (const cleanup of cleanupCallbacks.reverse()) cleanup();
     nativePostGameStore = undefined;
     nativeGameRecordingService = undefined;
-    nativeActivityStore = undefined;
-    nativeAppDetailsCache = undefined;
   };
 }
