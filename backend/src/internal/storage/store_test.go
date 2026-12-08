@@ -48,3 +48,25 @@ func TestPatchMappingUpdatesPlaytimeAndPreservationSeparately(t *testing.T) {
 		t.Fatalf("posterity save did not enable Steam preservation: %#v", state.Mappings[0])
 	}
 }
+
+func TestManagedGameNewsDefaultsAndPersistsOptOut(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	check := func(want bool) *Store {
+		t.Helper()
+		store, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := store.Snapshot().Settings.ShowManagedGameNews; got != want {
+			t.Fatalf("showManagedGameNews = %v, want %v", got, want)
+		}
+		return store
+	}
+
+	store := check(true)
+	disabled := false
+	if _, err := store.UpdateSettings(SettingsUpdate{ShowManagedGameNews: &disabled}); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}

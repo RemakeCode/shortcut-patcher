@@ -55,6 +55,8 @@ const ShortcutMappingPanel: FC = () => {
   const {
     showUnlockedAchievements,
     showShortcutPlaytime,
+    showManagedGameNews,
+    setShowManagedGameNews,
     useBigPictureYouTubeFallback,
     setShowUnlockedAchievements,
     setShowShortcutPlaytime,
@@ -141,6 +143,18 @@ const ShortcutMappingPanel: FC = () => {
               checked={showShortcutPlaytime}
               onChange={(value) => {
                 void setShowShortcutPlaytime(value).catch((error: unknown) =>
+                  console.error('[Game Shortcut Patcher] failed to update settings', error)
+                );
+              }}
+            />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ToggleField
+              label='Show managed game news on Home'
+              description="Include announcements from mapped games in What's New."
+              checked={showManagedGameNews}
+              onChange={(value) => {
+                void setShowManagedGameNews(value).catch((error: unknown) =>
                   console.error('[Game Shortcut Patcher] failed to update settings', error)
                 );
               }}

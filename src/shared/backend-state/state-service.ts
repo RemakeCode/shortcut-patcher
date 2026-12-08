@@ -5,6 +5,7 @@ const HYDRATION_ATTEMPTS = 3;
 const HYDRATION_RETRY_DELAY_MS = 300;
 const fetcher = new Fetcher(BACKEND_BASE_URL);
 export interface Settings {
+  showManagedGameNews: boolean;
   showUnlockedAchievements: boolean;
   showShortcutPlaytime: boolean;
   useBigPictureYouTubeFallback: boolean;
@@ -28,7 +29,12 @@ export interface BackendStateSnapshot {
 
 const defaultState: BackendState = {
   mappings: [],
-  settings: { showUnlockedAchievements: false, showShortcutPlaytime: false, useBigPictureYouTubeFallback: false }
+  settings: {
+    showManagedGameNews: true,
+    showUnlockedAchievements: false,
+    showShortcutPlaytime: false,
+    useBigPictureYouTubeFallback: false
+  }
 };
 
 let snapshot: BackendStateSnapshot = {};
@@ -150,6 +156,7 @@ function validateBackendState(value: unknown): BackendState {
         (mapping.saveToSteam === undefined || typeof mapping.saveToSteam === 'boolean') &&
         (mapping.playtime === undefined || (Number.isSafeInteger(mapping.playtime) && mapping.playtime >= 0))
     ) ||
+    typeof state.settings.showManagedGameNews !== 'boolean' ||
     typeof state.settings.showUnlockedAchievements !== 'boolean' ||
     typeof state.settings.showShortcutPlaytime !== 'boolean' ||
     typeof state.settings.useBigPictureYouTubeFallback !== 'boolean'

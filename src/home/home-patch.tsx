@@ -1,5 +1,14 @@
+import { patchHomeNewsTabs } from './home-news';
+import {
+  getNativeFunction,
+  mapElements,
+  type MemoType,
+  type NativeElement,
+  type NativeFunction,
+  type NativeProps
+} from './home-elements';
 import { createElement, cloneElement, isValidElement, memo, useSyncExternalStore } from 'react';
-import type { NamedExoticComponent, ReactElement, ReactNode } from 'react';
+import type { NamedExoticComponent, ReactNode } from 'react';
 import { routerHook, type RoutePatch } from '@decky/api';
 import { getMappingsSnapshot, subscribeBackendState } from '@/shared/backend-state/state-service';
 import { getShortcutPlaytimeRevision, subscribeShortcutPlaytime } from '@/shared/shortcut-playtime';
@@ -7,39 +16,6 @@ import { getFunctionSource, parseSteamAppId } from '@/shared/utils/utils';
 
 const HOME_ROUTE = '/library/home';
 const LOG_PREFIX = '[Game Shortcut Patcher][Home]';
-interface NativeProps extends Record<string, unknown> {
-  children?: ReactNode;
-  games?: unknown;
-}
-type NativeElement = ReactElement<NativeProps>;
-type NativeFunction = (props: NativeProps) => ReactNode;
-interface MemoType {
-  $$typeof: symbol;
-  type: NativeFunction;
-  compare?: (previous: NativeProps, next: NativeProps) => boolean;
-}
-
-function getNativeFunction(type: unknown): NativeFunction | undefined {
-  if (typeof type === 'function') return type.prototype?.isReactComponent ? undefined : (type as NativeFunction);
-  const candidate = type as MemoType;
-  return candidate?.$$typeof === Symbol.for('react.memo') && typeof candidate.type === 'function'
-    ? candidate.type
-    : undefined;
-}
-
-/** Walk element children only; discovery never inspects DOM nodes or React fibers. */
-function mapElements(tree: ReactNode, replace: (element: NativeElement) => ReactNode): ReactNode {
-  if (Array.isArray(tree)) {
-    const children = tree.map((child) => mapElements(child, replace));
-    return children.some((child, index) => child !== tree[index]) ? children : tree;
-  }
-  if (!isValidElement<NativeProps>(tree)) return tree;
-  const replacement = replace(tree);
-  if (replacement !== tree) return replacement;
-  const children = mapElements(tree.props.children, replace);
-  return children === tree.props.children ? tree : cloneElement(tree, undefined, children);
-}
-
 function getPreservedAppIds(): ReadonlySet<number> {
   const appIds = new Set<number>();
   for (const mapping of getMappingsSnapshot()) {
@@ -112,6 +88,7 @@ export function installHomePatch(): () => void {
     const result = mapElements(tree, (element) => {
       const original = getNativeFunction(element.type);
       const source = getFunctionSource(original);
+      if (source.includes('onShowTab') && source.includes('autoFocusContents')) return patchHomeNewsTabs(element);
       if (
         !source.includes('#Showcase_RecentGames') ||
         !source.includes('JSON.parse') ||

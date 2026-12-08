@@ -14,12 +14,14 @@ import (
 )
 
 type Settings struct {
+	ShowManagedGameNews          bool `json:"showManagedGameNews"`
 	ShowUnlockedAchievements     bool `json:"showUnlockedAchievements"`
 	ShowShortcutPlaytime         bool `json:"showShortcutPlaytime"`
 	UseBigPictureYouTubeFallback bool `json:"useBigPictureYouTubeFallback"`
 }
 
 type SettingsUpdate struct {
+	ShowManagedGameNews          *bool
 	ShowUnlockedAchievements     *bool
 	ShowShortcutPlaytime         *bool
 	UseBigPictureYouTubeFallback *bool
@@ -180,6 +182,9 @@ func (store *Store) RemoveMapping(shortcutAppID string) (Document, error) {
 
 func (store *Store) UpdateSettings(update SettingsUpdate) (Document, error) {
 	return store.mutate(func(next *Document) {
+		if update.ShowManagedGameNews != nil {
+			next.Settings.ShowManagedGameNews = *update.ShowManagedGameNews
+		}
 		if update.ShowUnlockedAchievements != nil {
 			next.Settings.ShowUnlockedAchievements = *update.ShowUnlockedAchievements
 		}
@@ -249,7 +254,7 @@ func (store *Store) persist(value Document) error {
 }
 
 func defaultDocument() Document {
-	return Document{Mappings: []mappings.Mapping{}, Settings: Settings{}}
+	return Document{Mappings: []mappings.Mapping{}, Settings: Settings{ShowManagedGameNews: true}}
 }
 func clone(value Document) Document {
 	value.Mappings = append([]mappings.Mapping{}, value.Mappings...)

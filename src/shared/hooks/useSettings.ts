@@ -4,6 +4,11 @@ import { getSettingsSnapshot, subscribeBackendState, updateSettings } from '@/sh
 export function useSettings() {
   const settings = useSyncExternalStore(subscribeBackendState, getSettingsSnapshot);
 
+  const setShowManagedGameNews = useCallback(
+    (showManagedGameNews: boolean) => updateSettings({ showManagedGameNews }),
+    []
+  );
+
   const setShowUnlockedAchievements = useCallback((showUnlockedAchievements: boolean) => {
     return updateSettings({ showUnlockedAchievements });
   }, []);
@@ -16,5 +21,11 @@ export function useSettings() {
     return updateSettings({ useBigPictureYouTubeFallback });
   }, []);
 
-  return { ...settings, setShowUnlockedAchievements, setShowShortcutPlaytime, setUseBigPictureYouTubeFallback };
+  return {
+    ...settings,
+    setShowManagedGameNews,
+    setShowUnlockedAchievements,
+    setShowShortcutPlaytime,
+    setUseBigPictureYouTubeFallback
+  };
 }

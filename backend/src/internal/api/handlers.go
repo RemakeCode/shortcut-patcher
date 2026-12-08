@@ -25,6 +25,7 @@ type patchMappingRequest struct {
 	Playtime    *int    `json:"playtime"`
 }
 type settingsRequest struct {
+	ShowManagedGameNews          *bool `json:"showManagedGameNews"`
 	ShowUnlockedAchievements     *bool `json:"showUnlockedAchievements"`
 	ShowShortcutPlaytime         *bool `json:"showShortcutPlaytime"`
 	UseBigPictureYouTubeFallback *bool `json:"useBigPictureYouTubeFallback"`
@@ -196,10 +197,15 @@ func (server *Server) patchSettings(w http.ResponseWriter, r *http.Request) erro
 	if err := decodeJSON(w, r, &body); err != nil {
 		return AppError{http.StatusBadRequest, err.Error(), "", false}
 	}
-	if body.ShowUnlockedAchievements == nil && body.ShowShortcutPlaytime == nil && body.UseBigPictureYouTubeFallback == nil {
+	if body.ShowManagedGameNews == nil && body.ShowUnlockedAchievements == nil && body.ShowShortcutPlaytime == nil && body.UseBigPictureYouTubeFallback == nil {
 		return AppError{http.StatusBadRequest, "at least one setting is required", "", false}
 	}
-	next, err := server.store.UpdateSettings(storage.SettingsUpdate{ShowUnlockedAchievements: body.ShowUnlockedAchievements, ShowShortcutPlaytime: body.ShowShortcutPlaytime, UseBigPictureYouTubeFallback: body.UseBigPictureYouTubeFallback})
+	next, err := server.store.UpdateSettings(storage.SettingsUpdate{
+		ShowManagedGameNews:          body.ShowManagedGameNews,
+		ShowUnlockedAchievements:     body.ShowUnlockedAchievements,
+		ShowShortcutPlaytime:         body.ShowShortcutPlaytime,
+		UseBigPictureYouTubeFallback: body.UseBigPictureYouTubeFallback,
+	})
 	if err != nil {
 		return fmt.Errorf("update settings: %w", err)
 	}
