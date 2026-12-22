@@ -1,45 +1,49 @@
 # Shortcut Patcher
 
-Shortcut Patcher maps non-Steam shortcuts to native Steam application data. Mappings, preservation intent,
-and lifetime playtime are stored locally by the Go backend in `~/.local/share/shortcut-patcher/state.json`.
-Lifetime playtime is captured after mapped shortcut sessions and is not uploaded to Steam Cloud or restored
-automatically on another device.
+Give your non-Steam shortcuts the artwork, game details, news, and community content of their matching Steam games. Shortcut Patcher is a Decky Loader plugin that puts this content right in your Steam library.
 
-## Compatibility
+![Steam Home showing game artwork and playtime for a mapped shortcut](.github/assets/home-artwork-playtime.png)
 
-Requires Decky Loader 4.0.0-pre1 or later and a Steam client that uses the ES-module UI.
+## Before and after
 
-## Sentinel achievements
+| Before mapping                                                                                    | After mapping                                                                                 |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| ![Game Info for a non-Steam shortcut before mapping](.github/assets/before-mapping-game-info.png) | ![Game Info with artwork and game details after mapping](.github/assets/mapped-game-info.png) |
 
-Turning off `Show Unlocked Achievements from Sentinel` removes plugin-injected achievement events and display data
-from live and saved Activity caches, including mapped pages that are closed. Native Steam announcements and
-achievements, shortcut screenshots, and clips remain available. Re-enabling the setting refreshes Sentinel data.
+## What you can do
 
-## Preserved mappings
+- **See game news on Home.** Turn on **Show managed game news on Home** to bring announcements from mapped games into Steam’s What’s New feed.
+- **Play YouTube in fullscreen.** Open Community videos in the popup player on mapped shortcuts. For owned Steam games, turn on **Use fallback YouTube player in Big Picture**.
+- **Show missing shortcut playtime.** Turn on **Show Shortcut Playtime** for total and recent playtime on Steam Home, even without a mapping. Mapped shortcuts can also show it in Your Stuff and Achievements.
+- **See achievement unlocks in Steam.** Use [Sentinel Achievement Watcher](https://github.com/RemakeCode/sentinel) to show your unlocks and progress in Your Stuff and on the full Achievements page.
+- **Keep a game page after removing its shortcut.** Choose **Manage mappings → Preserve** to keep the page in your library, retain its saved lifetime playtime, and keep it linked to your Sentinel Achievement Watcher unlocks. Preserved pages stay out of Home’s Recent Games.
 
-After a mapped shortcut disappears, open `Manage mappings` in the plugin panel and choose `Preserve`.
-The explicit preservation action creates or verifies a zero-depot, zero-disk-usage manifest in the standard
-native `~/.local/share/Steam/steamapps` directory or the Flatpak
-`~/.var/app/com.valvesoftware.Steam/data/Steam/steamapps` directory before enabling the mapping's Steam
-preservation intent. Steam may need a library refresh or restart before the native page appears. The mapping uses
-the real Steam AppID, so Steam continues to show its normal ownership action such as Purchase. It does not install
-files, grant ownership, launch the game, upload playtime, or unlock official Steam achievements.
+### More before-and-after views
 
-Steam may classify the zero-depot `StateFlags = 4` mapping as installed. The management page therefore
-does not promise that an installed-only filter excludes preserved mappings. Before removal, the plugin checks
-for its `__gsp_saved_` marker. A manifest without that marker is left untouched.
+| Steam tab  | Before mapping                                                                      | After mapping                                                                                         |
+| ---------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Activity   | ![Shortcut Activity before mapping](.github/assets/before-mapping-activity.png)     | ![Activity with game announcements after mapping](.github/assets/mapped-activity-news.png)            |
+| Your Stuff | ![Shortcut Your Stuff before mapping](.github/assets/before-mapping-your-stuff.png) | ![Your Stuff with game achievements after mapping](.github/assets/mapped-your-stuff-achievements.png) |
 
-Shortcut Patcher uses one local dataset for mappings and preservation state. Multi-account isolation is unsupported.
-Switching Steam accounts may make a mapped shortcut appear absent. Preservation remains opted in if the source shortcut returns
-or the mapped Steam game becomes owned. Populated Steam-native achievements and positive native playtime take precedence
-over fallback data. A manifest conflict prevents creating a preserved record.
+### More screenshots
 
-To roll back safely, remove each preserved mapping from `Manage mappings` while the same Steam
-library is available, wait for Steam to refresh, then uninstall or downgrade the plugin. Ordinary
-plugin unload only removes runtime injections and does not delete manifests.
+| Community feed                                                                    | Community video player                                                               |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| ![Steam Community feed on a mapped shortcut](.github/assets/mapped-community.png) | ![A community video playing inside Steam](.github/assets/community-video-player.png) |
 
-## Development checks
+| Full achievement page                                                                      | Sentinel unlocks in Your Stuff                                                                                 |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| ![Steam's full achievement page for a mapped game](.github/assets/achievement-details.png) | ![Your Stuff showing unlocks supplied by Sentinel](.github/assets/mapped-your-stuff-unlocked-achievements.png) |
 
-Run `npx tsc --noEmit` for type checking, `npm run build` for the plugin build,
-and `npx prettier --check .` for formatting. Verify navigation and focus behavior in Steam's CEF client.
-Run `task test` to combine frontend verification with the Go backend race tests.
+| Post-game summary                                                                           | Decky settings                                                                                 |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| ![Steam's post-game summary after a shortcut session](.github/assets/post-game-summary.png) | ![Shortcut Patcher mapping controls and settings in Decky](.github/assets/plugin-settings.png) |
+
+## Map your first shortcut
+
+1. Add your game to Steam as a non-Steam shortcut.
+2. Open **Shortcut Patcher** in the [Decky panel](.github/assets/plugin-settings.png).
+3. Select the shortcut, search for the matching Steam game, and save the mapping.
+4. Open the shortcut in your Steam library to see its updated page.
+
+Requires Decky Loader 4.0.0-pre1 or later. Shortcut playtime and achievement unlocks are displayed locally.
