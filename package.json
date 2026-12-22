@@ -1,7 +1,7 @@
 {
   "name": "shortcut-patcher",
   "version": "1.0.0",
-  "description": "Show Steam's metadata for your shortcuts",
+  "description": "Steam's metadata for your shortcuts",
   "type": "module",
   "scripts": {
     "prepare:decky-manifest": "node scripts/prepare-decky-manifest.cjs",
