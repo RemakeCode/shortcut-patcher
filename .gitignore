@@ -6,19 +6,14 @@ dist
 .task
 .air/
 
-
-.agents/
 .idea/
 dist/
 .roo/
 .opencode/
 .kilocode/
-openspec/
 .serena/
-
 */**/.DS_Store
 .DS_Store
-AGENTS.md
 backend/bin/
 package/
 __pycache__/
