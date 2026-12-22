@@ -46,4 +46,4 @@ Give your non-Steam shortcuts the artwork, game details, news, and community con
 3. Select the shortcut, search for the matching Steam game, and save the mapping.
 4. Open the shortcut in your Steam library to see its updated page.
 
-Requires Decky Loader 4.0.0-pre1 or later. Shortcut playtime and achievement unlocks are displayed locally.
+Requires Decky Loader 4.0.0 or later and the corresponding SteamClient.
