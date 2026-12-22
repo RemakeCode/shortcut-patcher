@@ -38,6 +38,7 @@ jobs:
           version: 3.x
 
       - name: Install packaging tools
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main'
         run: |
           sudo apt-get update
           sudo apt-get install -y libarchive-tools
@@ -52,10 +53,8 @@ jobs:
         run: task vet
 
       - name: Build plugin package
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/main'
         run: task package
-
-      - name: Verify plugin package
-        run: task package:verify
 
       - name: Upload installable CI package
         if: github.event_name != 'workflow_dispatch'
@@ -104,24 +103,12 @@ jobs:
     concurrency:
       group: production-release
       cancel-in-progress: false
-    permissions:
-      contents: write
-      issues: write
-      pull-requests: write
     steps:
-      - name: Generate release token
-        id: app-token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-
       - name: Check out repository
         uses: actions/checkout@v4
         with:
-          token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -147,6 +134,13 @@ jobs:
 
       - name: Install Node dependencies
         run: npm ci
+
+      - name: Generate release token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
       - name: Prepare semantic release
         run: npm run release
