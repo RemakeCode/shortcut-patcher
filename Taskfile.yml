@@ -48,6 +48,7 @@ tasks:
     cmds:
       - task: build
       - task: package:artifact
+      - task: package:verify
 
   package:verify:
     desc: Verify the packaged Decky plugin structure
@@ -66,6 +67,7 @@ tasks:
         root="$temp_dir/{{.PLUGIN_SLUG}}"
         test -d "$root"
         test -f "$root/plugin.json"
+        node -e 'if (!Array.isArray(require(process.argv[1]).flags)) throw new Error("plugin.json must include a flags array")' "$root/plugin.json"
         test -f "$root/package.json"
         test -f "$root/main.py"
         test -f "$root/dist/index.js"

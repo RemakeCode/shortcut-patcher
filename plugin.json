@@ -2,6 +2,7 @@
   "name": "Shortcut Patcher",
   "author": "afk-RightNow",
   "api_version": 1,
+  "flags": [],
   "publish": {
     "tags": ["Library", "GameInfo", "Post Summary"],
     "description": "Patch the game details page with actual steam content",
