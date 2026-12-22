@@ -14,7 +14,7 @@ const installDirPrefix = "__gsp_saved_"
 
 var (
 	ErrConflict = errors.New("manifest destination is already in use")
-	ErrNotOwned = errors.New("manifest does not have Game Shortcut Patcher's ownership marker")
+	ErrNotOwned = errors.New("manifest does not have Shortcut Patcher's ownership marker")
 )
 
 func Add(appID string) (bool, error) {
@@ -111,7 +111,7 @@ func renderManifest(appID string) string {
 {
 	"appid" "%s"
 	"universe" "1"
-	"name" "Game Shortcut Patcher mapped game"
+	"name" "Shortcut Patcher mapped game"
 	"StateFlags" "4"
 	"installdir" "%s"
 	"LastUpdated" "0"

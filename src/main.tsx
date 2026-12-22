@@ -11,7 +11,7 @@ const MainPage: FC = () => {
     return (
       <PanelSection title='Backend unavailable'>
         <PanelSectionRow>
-          <Field label='Game Shortcut Patcher could not load its state.' description={error}>
+          <Field label='Shortcut Patcher could not load its state.' description={error}>
             <DialogButton onClick={() => void retry().catch((): void => undefined)}>Retry</DialogButton>
           </Field>
         </PanelSectionRow>

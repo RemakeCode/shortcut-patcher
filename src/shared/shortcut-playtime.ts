@@ -8,7 +8,7 @@ import {
 } from '@/shared/backend-state/state-service';
 import { getSyncMappedAppDetails, requestSharedMappedAppDetails } from '@/shared/utils/mapped-app-details';
 
-const LOG_PREFIX = '[Game Shortcut Patcher][Shortcut Playtime]';
+const LOG_PREFIX = '[Shortcut Patcher][Shortcut Playtime]';
 
 export interface ShortcutPlaytimeSnapshot {
   minutesForever: number;

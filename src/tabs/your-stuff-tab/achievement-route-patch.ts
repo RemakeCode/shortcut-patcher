@@ -32,9 +32,9 @@ interface AppOverviewPatchMarker {
   original: typeof window.appStore.GetAppOverviewByAppID;
 }
 
-const ACHIEVEMENT_ROUTE_PATCH_MARKER = Symbol.for('game-shortcut-patcher.get-my-achievements-patch');
-const APP_OVERVIEW_PATCH_MARKER = Symbol.for('game-shortcut-patcher.get-achievement-app-overview-patch');
-const ROUTE_ACHIEVEMENTS_STORAGE_PREFIX = 'game-shortcut-patcher.route-achievements.';
+const ACHIEVEMENT_ROUTE_PATCH_MARKER = Symbol.for('shortcut-patcher.get-my-achievements-patch');
+const APP_OVERVIEW_PATCH_MARKER = Symbol.for('shortcut-patcher.get-achievement-app-overview-patch');
+const ROUTE_ACHIEVEMENTS_STORAGE_PREFIX = 'shortcut-patcher.route-achievements.';
 const routeAppOverviews = new Map<number, SteamAppOverview>();
 const routeAchievements = new Map<number, AppAchievement[]>();
 const routeOverviewSources = new Map<number, string>();
@@ -82,7 +82,7 @@ interface AchievementPageCacheMarker {
   original: OriginalAchievementPageCache;
 }
 
-const ACHIEVEMENT_PAGE_CACHE_MARKER = Symbol.for('game-shortcut-patcher.achievement-page-cache');
+const ACHIEVEMENT_PAGE_CACHE_MARKER = Symbol.for('shortcut-patcher.achievement-page-cache');
 const originalAchievementPageCaches = new Map<number, OriginalAchievementPageCache>();
 let cachedAchievementPageStore: NativeAchievementPageStore | undefined;
 

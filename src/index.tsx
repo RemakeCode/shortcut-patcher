@@ -18,7 +18,7 @@ import { installAchievementRoutePatch } from '@/tabs/your-stuff-tab/achievement-
 import { installAchievementQueryPatch } from '@/tabs/your-stuff-tab/achievement-query-patch';
 import { clearNativeAchievementData } from '@/tabs/your-stuff-tab/achievement-store-patch';
 
-const LOG_PREFIX = '[Game Shortcut Patcher]';
+const LOG_PREFIX = '[Shortcut Patcher]';
 
 export default definePlugin(() => {
   console.log(`${LOG_PREFIX} plugin loaded`);
@@ -67,8 +67,8 @@ export default definePlugin(() => {
   installMappingPatchesWhenReady();
 
   return {
-    name: 'Game Shortcut Patcher',
-    titleView: <Marquee>Game Shortcut Patcher</Marquee>,
+    name: 'Shortcut Patcher',
+    titleView: <Marquee>Shortcut Patcher</Marquee>,
     content: <MainPage />,
     icon: <BsController />,
     async onDismount() {

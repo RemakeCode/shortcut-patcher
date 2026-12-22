@@ -61,7 +61,7 @@ func handleError(logger *log.Logger, w http.ResponseWriter, r *http.Request, err
 		status, message = http.StatusConflict, "the Steam AppID is already used by another manifest"
 	}
 	if errors.Is(err, manifest.ErrNotOwned) {
-		status, message = http.StatusConflict, "the Steam manifest does not have Game Shortcut Patcher's ownership marker"
+		status, message = http.StatusConflict, "the Steam manifest does not have Shortcut Patcher's ownership marker"
 	}
 	if errors.Is(err, storage.ErrMappingNotFound) {
 		status, message = http.StatusNotFound, "the mapping was not found"

@@ -76,9 +76,9 @@ interface CustomArtworkPatchMarker {
   original: CustomArtworkHelper;
 }
 
-const ARTWORK_SOURCE_MARKER = Symbol.for('game-shortcut-patcher.shortcut-artwork-source');
-const CUSTOM_ARTWORK_PATCH_MARKER = Symbol.for('game-shortcut-patcher.custom-artwork-helper');
-const LOG_PREFIX = '[Game Shortcut Patcher][Shortcut Artwork]';
+const ARTWORK_SOURCE_MARKER = Symbol.for('shortcut-patcher.shortcut-artwork-source');
+const CUSTOM_ARTWORK_PATCH_MARKER = Symbol.for('shortcut-patcher.custom-artwork-helper');
+const LOG_PREFIX = '[Shortcut Patcher][Shortcut Artwork]';
 const CUSTOM_ARTWORK_HELPERS: CustomArtworkHelperName[] = [
   'GetCustomVerticalCapsuleURLs',
   'GetCustomLandcapeImageURLs',

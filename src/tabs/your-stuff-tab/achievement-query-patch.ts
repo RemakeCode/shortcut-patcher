@@ -18,7 +18,7 @@ import {
 import type { MappedAchievementQueryData } from '@/shared/utils/mapped-achievements';
 import { hasPopulatedNativeAchievementData } from '@/tabs/your-stuff-tab/achievement-store-patch';
 
-const LOG_PREFIX = '[Game Shortcut Patcher][Achievement Queries]';
+const LOG_PREFIX = '[Shortcut Patcher][Achievement Queries]';
 
 interface UserAchievementData extends MappedAchievementQueryData {
   steamid: string;

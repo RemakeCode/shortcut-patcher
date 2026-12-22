@@ -3,7 +3,7 @@ version: '3'
 interval: 300ms
 
 vars:
-  PLUGIN_SLUG: game-shortcut-patcher
+  PLUGIN_SLUG: shortcut-patcher
   PACKAGE_DIR: package
   PACKAGE_ROOT: '{{.PACKAGE_DIR}}/{{.PLUGIN_SLUG}}'
   PACKAGE_ARCHIVE: '{{.PACKAGE_DIR}}/{{.PLUGIN_SLUG}}.zip'
@@ -44,7 +44,7 @@ tasks:
       - npx tsc --noEmit
 
   package:
-    desc: Build the plugin and create package/game-shortcut-patcher.zip
+    desc: Build the plugin and create package/shortcut-patcher.zip
     cmds:
       - task: build
       - task: package:artifact

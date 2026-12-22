@@ -1,7 +1,7 @@
 import { createElement, useEffect, useRef, useState } from 'react';
 import { findModuleExport, findVar, Focusable, GamepadButton, ModalRoot, showModal } from '@decky/ui';
 
-const LOG_PREFIX = '[Game Shortcut Patcher][Community Video]';
+const LOG_PREFIX = '[Shortcut Patcher][Community Video]';
 const YOUTUBE_PLAYER_MODAL_CLASS = 'gsp-youtube-player-modal';
 
 //language=css

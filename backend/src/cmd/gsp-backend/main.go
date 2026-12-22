@@ -17,12 +17,12 @@ import (
 
 const (
 	backendAddress        = "127.0.0.1:48212"
-	durableStateDirectory = ".local/share/game-shortcut-patcher"
+	durableStateDirectory = ".local/share/shortcut-patcher"
 	durableStateFileName  = "state.json"
 )
 
 func main() {
-	logger := log.New(os.Stdout, "[Game Shortcut Patcher][Backend] ", log.LstdFlags)
+	logger := log.New(os.Stdout, "[Shortcut Patcher][Backend] ", log.LstdFlags)
 	homeDirectory, err := os.UserHomeDir()
 	if err != nil {
 		logger.Fatalf("find home directory: %v", err)

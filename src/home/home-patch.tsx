@@ -15,7 +15,7 @@ import { getShortcutPlaytimeRevision, subscribeShortcutPlaytime } from '@/shared
 import { getFunctionSource, parseSteamAppId } from '@/shared/utils/utils';
 
 const HOME_ROUTE = '/library/home';
-const LOG_PREFIX = '[Game Shortcut Patcher][Home]';
+const LOG_PREFIX = '[Shortcut Patcher][Home]';
 function getPreservedAppIds(): ReadonlySet<number> {
   const appIds = new Set<number>();
   for (const mapping of getMappingsSnapshot()) {

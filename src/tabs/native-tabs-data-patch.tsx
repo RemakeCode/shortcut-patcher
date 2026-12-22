@@ -67,9 +67,9 @@ import {
 } from '@/tabs/your-stuff-tab/achievement-store-patch';
 
 const LIBRARY_APP_ROUTE = '/library/app/:appid';
-const LOG_PREFIX = '[Game Shortcut Patcher][Native Tabs Data]';
-const SECTION_PATCH_MARKER = Symbol.for('game-shortcut-patcher.native-tabs-data-sections');
-const TAB_ROUTE_PATCH_MARKER = Symbol.for('game-shortcut-patcher.native-tabs-tab-route');
+const LOG_PREFIX = '[Shortcut Patcher][Native Tabs Data]';
+const SECTION_PATCH_MARKER = Symbol.for('shortcut-patcher.native-tabs-data-sections');
+const TAB_ROUTE_PATCH_MARKER = Symbol.for('shortcut-patcher.native-tabs-tab-route');
 
 interface AppDetailsBodyProps extends Record<string, unknown> {
   overview?: SteamAppOverview;

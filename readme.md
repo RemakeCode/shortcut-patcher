@@ -1,9 +1,9 @@
-# Game Shortcut Patcher
+# Shortcut Patcher
 
-Game Shortcut Patcher maps non-Steam shortcuts to native Steam application data. Mappings, preservation intent,
-and lifetime playtime are stored locally by the Go backend in `~/.local/share/game-shortcut-patcher/state.json`. Lifetime playtime is
-captured after mapped shortcut sessions and is not uploaded to Steam Cloud or restored automatically on another
-device.
+Shortcut Patcher maps non-Steam shortcuts to native Steam application data. Mappings, preservation intent,
+and lifetime playtime are stored locally by the Go backend in `~/.local/share/shortcut-patcher/state.json`.
+Lifetime playtime is captured after mapped shortcut sessions and is not uploaded to Steam Cloud or restored
+automatically on another device.
 
 ## Compatibility
 
@@ -11,7 +11,7 @@ Requires Decky Loader 4.0.0-pre1 or later and a Steam client that uses the ES-mo
 
 ## Sentinel achievements
 
-Turning off `Show Unlocked Achievements from Sentinel` removes GSP-injected achievement events and display data
+Turning off `Show Unlocked Achievements from Sentinel` removes plugin-injected achievement events and display data
 from live and saved Activity caches, including mapped pages that are closed. Native Steam announcements and
 achievements, shortcut screenshots, and clips remain available. Re-enabling the setting refreshes Sentinel data.
 
@@ -29,8 +29,8 @@ Steam may classify the zero-depot `StateFlags = 4` mapping as installed. The man
 does not promise that an installed-only filter excludes preserved mappings. Before removal, the plugin checks
 for its `__gsp_saved_` marker. A manifest without that marker is left untouched.
 
-GSP uses one local dataset for mappings and preservation state. Multi-account isolation is unsupported. Switching
-Steam accounts may make a mapped shortcut appear absent. Preservation remains opted in if the source shortcut returns
+Shortcut Patcher uses one local dataset for mappings and preservation state. Multi-account isolation is unsupported.
+Switching Steam accounts may make a mapped shortcut appear absent. Preservation remains opted in if the source shortcut returns
 or the mapped Steam game becomes owned. Populated Steam-native achievements and positive native playtime take precedence
 over fallback data. A manifest conflict prevents creating a preserved record.
 

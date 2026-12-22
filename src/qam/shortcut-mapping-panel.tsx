@@ -131,7 +131,7 @@ const ShortcutMappingPanel: FC = () => {
               checked={showUnlockedAchievements}
               onChange={(value) => {
                 void setShowUnlockedAchievements(value).catch((error: unknown) =>
-                  console.error('[Game Shortcut Patcher] failed to update settings', error)
+                  console.error('[Shortcut Patcher] failed to update settings', error)
                 );
               }}
             />
@@ -143,7 +143,7 @@ const ShortcutMappingPanel: FC = () => {
               checked={showShortcutPlaytime}
               onChange={(value) => {
                 void setShowShortcutPlaytime(value).catch((error: unknown) =>
-                  console.error('[Game Shortcut Patcher] failed to update settings', error)
+                  console.error('[Shortcut Patcher] failed to update settings', error)
                 );
               }}
             />
@@ -155,7 +155,7 @@ const ShortcutMappingPanel: FC = () => {
               checked={showManagedGameNews}
               onChange={(value) => {
                 void setShowManagedGameNews(value).catch((error: unknown) =>
-                  console.error('[Game Shortcut Patcher] failed to update settings', error)
+                  console.error('[Shortcut Patcher] failed to update settings', error)
                 );
               }}
             />
@@ -167,7 +167,7 @@ const ShortcutMappingPanel: FC = () => {
               checked={useBigPictureYouTubeFallback}
               onChange={(value) => {
                 void setUseBigPictureYouTubeFallback(value).catch((error: unknown) =>
-                  console.error('[Game Shortcut Patcher] failed to update settings', error)
+                  console.error('[Shortcut Patcher] failed to update settings', error)
                 );
               }}
             />

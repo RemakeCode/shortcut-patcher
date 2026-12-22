@@ -14,7 +14,7 @@ import { useBackendState } from '@/shared/hooks/useBackendState';
 import { useShortcutMappings } from '@/shared/hooks/useShortcutMappings';
 import { useShortcuts } from '@/shared/hooks/useShortcuts';
 
-export const MAPPINGS_ROUTE = '/game-shortcut-patcher/mappings';
+export const MAPPINGS_ROUTE = '/shortcut-patcher/mappings';
 
 //language=css
 const styles = `

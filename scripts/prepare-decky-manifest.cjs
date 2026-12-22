@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const manifestPath = path.resolve(__dirname, '../package/game-shortcut-patcher/plugin.json');
+const manifestPath = path.resolve(__dirname, '../package/shortcut-patcher/plugin.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const flags = Array.isArray(manifest.flags) ? manifest.flags.filter((flag) => flag !== 'debug') : [];
 

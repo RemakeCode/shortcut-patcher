@@ -12,10 +12,10 @@ import { findModuleExport, findVar } from '@decky/ui';
 import { getPreservedMappingSnapshot, isMappingCurrent } from '@/shared/backend-state/state-service';
 import { hasPopulatedNativeAchievementData } from '@/tabs/your-stuff-tab/achievement-store-patch';
 
-const LOG_PREFIX = '[Game Shortcut Patcher][Activity Patch]';
-const USER_NEWS_PATCH_MARKER = Symbol.for('game-shortcut-patcher.activity-user-news-patch');
-const POST_GAME_GET_PATCH_MARKER = Symbol.for('game-shortcut-patcher.activity-post-game-get-patch');
-const PARTNER_EVENT_HISTORY_PATCH_MARKER = Symbol.for('game-shortcut-patcher.activity-partner-event-history-patch');
+const LOG_PREFIX = '[Shortcut Patcher][Activity Patch]';
+const USER_NEWS_PATCH_MARKER = Symbol.for('shortcut-patcher.activity-user-news-patch');
+const POST_GAME_GET_PATCH_MARKER = Symbol.for('shortcut-patcher.activity-post-game-get-patch');
+const PARTNER_EVENT_HISTORY_PATCH_MARKER = Symbol.for('shortcut-patcher.activity-partner-event-history-patch');
 const SHORTCUT_SCREENSHOT_APP_ID_MASK = 0x00ff_ffff;
 const SHORTCUT_GAME_ID_TYPE = 0x0200_0000n;
 const STEAM_LOOPBACK_BASE_URL = 'https://steamloopback.host/';
@@ -962,7 +962,7 @@ export function registerNativeActivity(input: ActivityRegistrationInput): () => 
   const registration: ActivityRegistration = {
     ...input,
     token: Symbol(`activity-${input.shortcutAppId}-${input.mappedAppId}`),
-    syntheticSessionKey: `game-shortcut-patcher.activity.${input.shortcutAppId}.${input.mappedAppId}`,
+    syntheticSessionKey: `shortcut-patcher.activity.${input.shortcutAppId}.${input.mappedAppId}`,
     injectedNewsEventKeys: new Set(),
     injectedAchievementDisplayIds: new Set()
   };

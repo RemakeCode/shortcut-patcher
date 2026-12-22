@@ -47,9 +47,9 @@
         "draftRelease": true,
         "assets": [
           {
-            "path": "package/game-shortcut-patcher.zip",
-            "name": "game-shortcut-patcher-v${nextRelease.version}.zip",
-            "label": "Game Shortcut Patcher Decky plugin v${nextRelease.version}"
+            "path": "package/shortcut-patcher.zip",
+            "name": "shortcut-patcher-v${nextRelease.version}.zip",
+            "label": "Shortcut Patcher Decky plugin v${nextRelease.version}"
           }
         ]
       }

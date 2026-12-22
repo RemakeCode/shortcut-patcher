@@ -20,7 +20,7 @@ interface NativeAchievementMarker {
   sourceShortcutAppId?: string;
 }
 
-const NATIVE_ACHIEVEMENT_MARKER = Symbol.for('game-shortcut-patcher.native-achievements');
+const NATIVE_ACHIEVEMENT_MARKER = Symbol.for('shortcut-patcher.native-achievements');
 const originalAchievementStates = new Map<number, Map<AppDetails, AppDetails['achievements']>>();
 
 function getNativeAchievementMarker(achievements: AppDetails['achievements']): NativeAchievementMarker | undefined {
